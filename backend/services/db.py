@@ -143,6 +143,29 @@ CREATE TABLE IF NOT EXISTS event_vectors (
     updated_at   TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_evvec_video_id ON event_vectors(video_id);
+
+-- Registered mobile alert call receiver devices
+CREATE TABLE IF NOT EXISTS alert_devices (
+    device_id    TEXT PRIMARY KEY,
+    device_name  TEXT NOT NULL,
+    platform     TEXT DEFAULT 'android',
+    last_seen    TEXT NOT NULL,
+    created_at   TEXT NOT NULL
+);
+
+-- Call alert response tracking (accepted / declined / false_alarm)
+CREATE TABLE IF NOT EXISTS mobile_alert_responses (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    clip_id      TEXT NOT NULL,
+    video_id     TEXT NOT NULL,
+    device_id    TEXT,
+    action       TEXT NOT NULL,
+    caption      TEXT,
+    stage        TEXT,
+    score        REAL,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mobile_resp_clip ON mobile_alert_responses(clip_id);
 """
 
 
@@ -207,6 +230,87 @@ def list_videos() -> List[Dict]:
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM videos ORDER BY upload_time DESC"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def update_video_stats(
+    video_id: str,
+    duration_s: float,
+    total_events: int,
+    total_alerts: int,
+    processing_time_s: float = 0.0,
+) -> None:
+    """Incrementally update live webcam session stats in videos table."""
+    with get_conn() as conn:
+        conn.execute(
+            """
+            UPDATE videos
+               SET duration_s = ?,
+                   total_events = ?,
+                   total_alerts = ?,
+                   processing_time_s = ?
+             WHERE id = ?
+            """,
+            (duration_s, total_events, total_alerts, processing_time_s, video_id),
+        )
+
+
+def upsert_alert_device(device_id: str, device_name: str, platform: str = "android") -> None:
+    """Register or update a mobile alert receiver device."""
+    now = datetime.utcnow().isoformat() + "Z"
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO alert_devices (device_id, device_name, platform, last_seen, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(device_id) DO UPDATE SET
+                device_name = excluded.device_name,
+                platform    = excluded.platform,
+                last_seen   = excluded.last_seen
+            """,
+            (device_id, device_name, platform, now, now),
+        )
+
+
+def list_alert_devices() -> List[Dict]:
+    """Return all registered mobile alert devices."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM alert_devices ORDER BY last_seen DESC"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def save_mobile_alert_response(
+    clip_id: str,
+    video_id: str,
+    action: str,
+    device_id: Optional[str] = None,
+    caption: Optional[str] = None,
+    stage: Optional[str] = None,
+    score: Optional[float] = None,
+) -> int:
+    """Persist a call-alert response from the mobile app."""
+    now = datetime.utcnow().isoformat() + "Z"
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO mobile_alert_responses
+                (clip_id, video_id, device_id, action, caption, stage, score, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (clip_id, video_id, device_id, action, caption, stage, score, now),
+        )
+        return cur.lastrowid
+
+
+def get_mobile_alert_responses(limit: int = 50) -> List[Dict]:
+    """Return recent mobile alert call responses."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM mobile_alert_responses ORDER BY id DESC LIMIT ?",
+            (limit,),
         ).fetchall()
     return [dict(r) for r in rows]
 

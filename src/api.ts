@@ -156,6 +156,45 @@ export interface JobStatus {
   message?: string;
 }
 
+export interface SystemModelsStatus {
+  models: {
+    device: string;
+    gpu_name: string;
+    vram_gb: number;
+    yolo_model: string;
+    qwen_model: string;
+    qwen_status: string;
+    qwen_reason: string;
+  };
+  gemini_quota: {
+    gemini_calls_made: number;
+    gemini_calls_saved: number;
+    calls_last_60s: number;
+    max_rpm_budget: number;
+  };
+  mobile_devices_online: number;
+}
+
+export interface MobileDeviceInfo {
+  device_id: string;
+  device_name: string;
+  platform: string;
+  last_seen: string;
+  online?: boolean;
+}
+
+export interface MobileAlertResponseRecord {
+  id: number;
+  clip_id: string;
+  video_id: string;
+  device_id?: string;
+  action: string;
+  caption?: string;
+  stage?: string;
+  score?: number;
+  created_at: string;
+}
+
 // ─── Helper to extract flat fields from nested event ─────────────────────────
 
 export function ev(e: EventData) {
@@ -346,4 +385,25 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+
+  systemModels: () => apiFetch<SystemModelsStatus>('/system/models'),
+
+  stopWebcamSession: (sessionId: string, summarize = false) =>
+    apiFetch<{ status: string; session: unknown; summary: VideoSummary | null }>(
+      `/webcam/${sessionId}/stop?summarize=${summarize}`,
+      { method: 'POST' }
+    ),
+
+  mobileDevices: () =>
+    apiFetch<{
+      connected: MobileDeviceInfo[];
+      registered: MobileDeviceInfo[];
+      recent_responses: MobileAlertResponseRecord[];
+    }>('/integrations/mobile/devices'),
+
+  mobileTestCall: (payload?: { camera_name?: string; stage?: string; score?: number; caption?: string }) =>
+    apiFetch<{ status: string; delivered: boolean; connected_devices: number; message: string }>(
+      '/integrations/mobile/test-call',
+      { method: 'POST', body: JSON.stringify(payload ?? {}) }
+    ),
 };

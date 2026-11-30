@@ -1,14 +1,16 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Loader2, ChevronRight, X } from 'lucide-react'
+import { Loader2, ChevronRight, X, Video } from 'lucide-react'
 import { Flaticon } from '../components/Flaticon'
 import { LensQLLogo } from '../components/LensQLLogo'
+import LiveWebcamModal from '../components/LiveWebcamModal'
 import { api, type VideoInfo, type MemoryQueryResult } from '../api'
 
 export default function DashboardPage() {
     const [videos, setVideos] = useState<VideoInfo[]>([])
     const [loading, setLoading] = useState(true)
     const [showUpload, setShowUpload] = useState(false)
+    const [showLiveWebcam, setShowLiveWebcam] = useState(false)
     const [activeNav, setActiveNav] = useState('dashboard')
     const [mobileOpen, setMobileOpen] = useState(false)
     const navigate = useNavigate()
@@ -78,6 +80,13 @@ export default function DashboardPage() {
                         >
                             <Flaticon name="stats" className="text-slate-500 text-xs" />
                             <span className="hidden sm:inline">Benchmarks</span>
+                        </button>
+                        <button
+                            onClick={() => setShowLiveWebcam(true)}
+                            className="cursor-pointer flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-medium text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-xl shadow-xs transition-all active:scale-95"
+                        >
+                            <Video className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Live Webcam</span>
                         </button>
                         <button
                             onClick={() => setShowUpload(true)}
@@ -189,6 +198,18 @@ export default function DashboardPage() {
                 <UploadModal
                     onClose={() => setShowUpload(false)}
                     onDone={() => { setShowUpload(false); loadVideos() }}
+                />
+            )}
+
+            {/* Live Laptop Webcam Modal */}
+            {showLiveWebcam && (
+                <LiveWebcamModal
+                    onClose={() => { setShowLiveWebcam(false); loadVideos() }}
+                    onSessionDone={(sid) => {
+                        setShowLiveWebcam(false)
+                        loadVideos()
+                        if (sid) navigate(`/video/${sid}`)
+                    }}
                 />
             )}
         </div>

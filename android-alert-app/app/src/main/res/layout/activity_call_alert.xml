@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center_horizontal"
+    android:background="#0F172A"
+    android:padding="28dp">
+
+    <TextView
+        android:id="@+id/tvCallState"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="28dp"
+        android:text="INCOMING SECURITY CALL"
+        android:textColor="#F87171"
+        android:textSize="13sp"
+        android:textStyle="bold"
+        android:letterSpacing="0.12" />
+
+    <TextView
+        android:id="@+id/tvCallerTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="SafeNest AI Dispatch"
+        android:textColor="#FFFFFF"
+        android:textSize="26sp"
+        android:textStyle="bold"
+        android:gravity="center" />
+
+    <TextView
+        android:id="@+id/tvCameraSeverity"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Laptop Webcam · Stage C (92%)"
+        android:textColor="#93C5FD"
+        android:textSize="15sp"
+        android:textStyle="bold"
+        android:gravity="center" />
+
+    <TextView
+        android:id="@+id/tvAlertCaption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:background="#1E293B"
+        android:padding="18dp"
+        android:text="Critical security event detected. Tap Answer to hear live AI voice briefing."
+        android:textColor="#E2E8F0"
+        android:textSize="15sp"
+        android:lineSpacingExtra="4dp" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1" />
+
+    <!-- Ringing phase buttons -->
+    <LinearLayout
+        android:id="@+id/layoutRingingActions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:layout_marginBottom="28dp">
+
+        <Button
+            android:id="@+id/btnDecline"
+            android:layout_width="0dp"
+            android:layout_height="60dp"
+            android:layout_weight="1"
+            android:layout_marginEnd="12dp"
+            android:text="Decline"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:backgroundTint="#DC2626"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/btnAnswer"
+            android:layout_width="0dp"
+            android:layout_height="60dp"
+            android:layout_weight="1"
+            android:layout_marginStart="12dp"
+            android:text="Answer"
+            android:textSize="16sp"
+            android:textStyle="bold"
+            android:backgroundTint="#16A34A"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
+    <!-- In-call phase buttons (shown after tapping Answer) -->
+    <LinearLayout
+        android:id="@+id/layoutInCallActions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone"
+        android:layout_marginBottom="28dp">
+
+        <Button
+            android:id="@+id/btnAckEnd"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:text="Acknowledge &amp; End Call"
+            android:textSize="15sp"
+            android:textStyle="bold"
+            android:backgroundTint="#2563EB"
+            android:textColor="#FFFFFF" />
+
+        <Button
+            android:id="@+id/btnFalseAlarm"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="10dp"
+            android:text="Mark as False Alarm"
+            android:textSize="14sp"
+            android:backgroundTint="#334155"
+            android:textColor="#F8FAFC" />
+    </LinearLayout>
+</LinearLayout>

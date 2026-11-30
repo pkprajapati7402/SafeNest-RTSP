@@ -25,9 +25,9 @@ try:
 except ImportError:
     pass
 from pathlib import Path
-from fastapi import FastAPI, Query, HTTPException, UploadFile, File, BackgroundTasks
+from fastapi import FastAPI, Query, HTTPException, UploadFile, File, BackgroundTasks, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse, Response, FileResponse
+from fastapi.responses import StreamingResponse, Response, FileResponse, HTMLResponse
 from pydantic import BaseModel
 from typing import List, Dict, Any, Optional, AsyncIterator
 
@@ -81,14 +81,34 @@ class TelegramDispatchRequest(BaseModel):
     custom_message: Optional[str] = None
 
 
+class MobileTestCallRequest(BaseModel):
+    camera_name: Optional[str] = "Laptop Webcam (Live Demo)"
+    stage: Optional[str] = "Stage C"
+    score: Optional[float] = 0.92
+    caption: Optional[str] = "Simulated critical security alert for mobile call verification."
+
+
+class MobileAlertResponseRequest(BaseModel):
+    action: str  # accepted | declined | false_alarm
+    video_id: Optional[str] = None
+    device_id: Optional[str] = None
+    caption: Optional[str] = None
+    stage: Optional[str] = None
+    score: Optional[float] = None
+
+
 # ─── Startup ──────────────────────────────────────────────────────────────────
 
 @app.on_event("startup")
-def startup():
+async def startup():
+    import asyncio
     from services.db import init_db
+    from services.mobile_dispatch import mobile_hub
+
     init_db()
     UPLOAD_DIR.mkdir(exist_ok=True)
     RESULTS_DIR.mkdir(exist_ok=True)
+    mobile_hub.set_event_loop(asyncio.get_running_loop())
 
     # Pre-warm CLIP text encoder in background — eliminates ~30s cold start on first chat
     import threading
@@ -234,19 +254,14 @@ def send_telegram_incident_alert(
 
 def _auto_dispatch_severe_alerts(video_id: str, video_name: str, alerts: list):
     """
-    Automatically notify security operations via Telegram if Stage C (Critical)
-    or high-threat alerts are detected on incoming video footage.
+    Automatically notify security operations via Telegram and Mobile Call-Alert App
+    if Stage C (Critical) or high-threat alerts are detected.
     """
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
-    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
-    if not token or not chat_id:
-        return
-
     # Check for severe/Stage C alerts
     severe_alerts = [
         a for a in alerts
         if str(a.get("alert", {}).get("stage", "")).upper() in ("C", "STAGE C", "STAGE-C")
-        or float(a.get("alert", {}).get("score", 0.0) or 0.0) >= 0.80
+        or float(a.get("alert", {}).get("score", 0.0) or 0.0) >= 0.72
     ]
     if not severe_alerts:
         return
@@ -254,10 +269,33 @@ def _auto_dispatch_severe_alerts(video_id: str, video_name: str, alerts: list):
     top_alert = max(severe_alerts, key=lambda a: float(a.get("alert", {}).get("score", 0.0) or 0.0))
     alert_info = top_alert.get("alert", {})
     caption = top_alert.get("caption") or top_alert.get("event", {}).get("label", "Critical perimeter security incident")
+    clip_id = top_alert.get("clip_id", f"{video_id}_alert")
 
     stage = alert_info.get("stage", "Stage C")
     score = float(alert_info.get("score", 0.88) or 0.88)
     summary_text = f"Automated Incident Alert: {caption}. Video feed '{video_name}' has triggered {stage} classification (confidence: {score:.2f})."
+
+    # 1. Dispatch to connected Android Call-Alert App(s) (zero-cost WebSocket ring)
+    try:
+        from services.mobile_dispatch import mobile_hub
+        call_res = mobile_hub.trigger_incoming_call(
+            clip_id=clip_id,
+            video_id=video_id,
+            video_name=video_name,
+            stage=stage,
+            score=score,
+            caption=caption,
+            snapshot_path=f"/api/events/{clip_id}/frame",
+        )
+        print(f"[MobileDispatch] Auto-call result: {call_res.get('status')} - {call_res.get('message')}")
+    except Exception as me:
+        print(f"[MobileDispatch] Warning: {me}")
+
+    # 2. Dispatch to Telegram if configured
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        return
 
     print(f"[LensQL Enterprise] Auto-dispatching severe alert to Telegram chat {chat_id}...")
     result = send_telegram_incident_alert(
@@ -387,24 +425,8 @@ def _process_video_direct(video_id: str, video_name: str, file_path: str):
             "dwell_seconds": min(total_seconds, 10.0),
         })
 
-    # Step 3: YOLO & Gemini inference
-    yolo_model = None
-    try:
-        from ultralytics import YOLO
-        yolo_model = YOLO("yolo11n.pt")
-        print("[direct] YOLO11 loaded successfully")
-    except Exception as e:
-        print(f"[direct] YOLO not loaded ({e})")
-
-    gemini_key = os.environ.get("GEMINI_API_KEY", "")
-    gemini_client = None
-    if gemini_key:
-        try:
-            from google import genai
-            gemini_client = genai.Client(api_key=gemini_key)
-            print("[direct] Gemini client initialized")
-        except Exception as e:
-            print(f"[direct] Gemini client init warning: {e}")
+    # Step 3: Unified 3-Tier Inference (YOLO26/11 + ByteTrack + CLIP + Qwen + Gated Gemini)
+    from services.window_processor import process_window_frames
 
     events = []
     t_gpu_start = time.time()
@@ -419,6 +441,7 @@ def _process_video_direct(video_id: str, video_name: str, file_path: str):
         cap.set(cv2.CAP_PROP_POS_MSEC, win_start * 1000)
         step = max(1, int(fps / 8))
         frames = []
+        frame_i = 0
         while cap.isOpened():
             ts = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
             if ts > win_end + 0.1:
@@ -426,153 +449,35 @@ def _process_video_direct(video_id: str, video_name: str, file_path: str):
             ret, frame = cap.read()
             if not ret:
                 break
-            frames.append((ts, frame))
+            if frame_i % step == 0:
+                frames.append((ts, frame))
+            frame_i += 1
         cap.release()
 
-        people_max = 0
-        vehicle_max = 0
-        objects_seen = {}
+        if not frames:
+            continue
 
-        if yolo_model and frames:
-            sample_frames = [f[1] for f in frames[::step]]
-            if sample_frames:
-                try:
-                    yolo_res = yolo_model(sample_frames, conf=0.25, verbose=False)
-                    for res in yolo_res:
-                        p_c, v_c = 0, 0
-                        for box in res.boxes:
-                            cname = res.names[int(box.cls[0])]
-                            objects_seen[cname] = objects_seen.get(cname, 0) + 1
-                            if cname == "person":
-                                p_c += 1
-                            elif cname in ("car", "truck", "bus", "motorcycle"):
-                                v_c += 1
-                        people_max = max(people_max, p_c)
-                        vehicle_max = max(vehicle_max, v_c)
-                except Exception as e:
-                    print(f"[direct] YOLO error: {e}")
-
-        caption_text = ""
-        vlm_flags = {"is_fighting": False, "is_stealing": False, "is_erratic": False}
-        img_parts = []
-        if frames:
-            try:
-                from PIL import Image
-                k_step = max(1, len(frames) // 4)
-                sampled_frames = frames[::k_step][:4]
-                img_parts = [Image.fromarray(cv2.cvtColor(f[1], cv2.COLOR_BGR2RGB)) for f in sampled_frames]
-            except Exception:
-                img_parts = []
-
-        if gemini_client and img_parts:
-            try:
-                from google.genai import types
-
-                prompt = (
-                    "You are a Forensic Video Surveillance Analyst. Analyze these sequential CCTV frames.\n"
-                    "Provide a concise, 1-2 sentence description of any person actions, posture, movement, or stealth/theft/suspicious behavior.\n"
-                    "Output JSON: {\"description\": \"...\", \"is_fighting\": false, \"is_stealing\": false, \"is_erratic\": false}"
-                )
-                from services.gemini_synthesis import GEMINI_MODELS
-                resp = None
-                for m_id in GEMINI_MODELS:
-                    try:
-                        resp = gemini_client.models.generate_content(
-                            model=m_id,
-                            contents=[*img_parts, prompt],
-                            config=types.GenerateContentConfig(temperature=0.2, response_mime_type="application/json")
-                        )
-                        if resp and resp.text:
-                            break
-                    except Exception as ge:
-                        print(f"[direct] Gemini vision {m_id} error: {ge}")
-                        continue
-
-                if resp and resp.text:
-                    clean_text = resp.text.strip()
-                    if clean_text.startswith("```"):
-                        clean_text = clean_text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-                    if clean_text.startswith("json"):
-                        clean_text = clean_text[4:].strip()
-                    parsed = json.loads(clean_text)
-                    caption_text = parsed.get("description", "")
-                    vlm_flags["is_fighting"] = parsed.get("is_fighting", False)
-                    vlm_flags["is_stealing"] = parsed.get("is_stealing", False)
-                    vlm_flags["is_erratic"] = parsed.get("is_erratic", False)
-            except Exception as e:
-                print(f"[direct] Gemini keyframe captioning error: {e}")
-
-        if not caption_text:
-            caption_text = f"Activity detected from {win_start:.1f}s to {win_end:.1f}s with {people_max} person(s)."
-
-        ev_list, tags = label_from_signals(
-            people_count=people_max,
-            vehicle_count=vehicle_max,
-            contact_score=0.0,
-            peak_motion=0.5,
-            dwell_seconds=sc["dwell_seconds"],
-            after_hours_flag=sc["after_hours"],
-            caption=caption_text,
-        )
-        top_event = ev_list[0] if ev_list else {"label": "activity_detected", "confidence": 0.5}
-
-        caption_threats = extract_caption_threats(caption_text)
-        alert_score, alert_stage = compute_alert_score(
-            evidence={
-                "motion": 0.5,
-                "overlap": 0.0,
-                "dwell_norm": min(1.0, sc["dwell_seconds"] / 60.0),
-                "people_norm": min(1.0, people_max / 4.0),
-                "after_hours": 1.0 if sc["after_hours"] else 0.0,
-            },
-            after_hours_flag=sc["after_hours"],
-            events_list=ev_list,
-            caption_threats=caption_threats,
-        )
-
-        if vlm_flags.get("is_stealing") or any(w in caption_text.lower() for w in ("theft", "thief", "steal", "creep", "sneak", "prowl")):
-            if alert_stage == "none":
-                alert_stage = "Stage B"
-                alert_score = max(alert_score, 0.65)
-
-        clip_embedding = [0.0] * 768
+        # Save representative window snapshot for evidence / mobile call preview
         try:
-            from services.clip_search import encode_images, encode_text
-            clip_embedding = encode_images(img_parts) if img_parts else encode_text(caption_text)
+            cv2.imwrite(str(FRAMES_DIR / f"{clip_id}.jpg"), frames[len(frames) // 2][1])
         except Exception:
             pass
 
-        events.append({
-            "clip_id": clip_id,
-            "video_source": video_name,
-            "start": round(win_start, 2),
-            "end": round(win_end, 2),
-            "duration": round(win_end - win_start, 2),
-            "detections": {
-                "people_count": people_max,
-                "vehicle_count": vehicle_max,
-                "peak_motion": 0.5,
-                "mean_motion": 0.3,
-                "contact_score": 0.0,
-                "objects": objects_seen if objects_seen else None,
-            },
-            "event": {
-                "label": top_event["label"],
-                "confidence": round(top_event.get("confidence", 0.5), 3),
-            },
-            "events_detected": ev_list,
-            "caption": caption_text,
-            "tags": list(set(tags + [top_event["label"]])),
-            "alert": {
-                "score": round(alert_score, 3),
-                "stage": alert_stage,
-                "reason": f"Activity: {top_event['label']}",
-            },
-            "_clip_embedding": clip_embedding,
-            "_track_trajectories": {},
-            "processed_at": datetime.utcnow().isoformat() + "Z",
-            "processing_gpu": "Direct-GPU",
-        })
+        ev = process_window_frames(
+            clip_id=clip_id,
+            video_id=video_id,
+            video_source=video_name,
+            timestamped_frames=frames,
+            start_sec=win_start,
+            end_sec=win_end,
+            chunk_index=sc["chunk_index"],
+            window_index=sc["window_index"],
+            peak_motion=0.45,
+            mean_motion=0.25,
+            quality_score=0.8,
+            after_hours=sc["after_hours"],
+        )
+        events.append(ev)
 
     gpu_time_s = time.time() - t_gpu_start
     total_time_s = time.time() - t_start
@@ -776,6 +681,11 @@ def video_alerts(video_id: str, top_k: int = Query(50, le=200)):
 def video_summary(video_id: str):
     from services.db import get_video_summary, get_events, save_video_summary, list_videos
     summary = get_video_summary(video_id)
+
+    # Avoid burning Gemini quota on active live webcam streams unless explicitly requested via /resynthesize
+    from services.live_webcam import webcam_manager
+    if video_id.startswith("webcam_") and not summary:
+        return {"video_id": video_id, "summary": None, "live": webcam_manager.get_session(video_id) is not None}
 
     # Auto-resynthesize if summary is missing or is the default fallback ("Video '...' contains X detected events.")
     is_placeholder = summary and (
@@ -1049,6 +959,7 @@ def video_frame(video_id: str):
 
     # If keyframe file not saved yet, search in UPLOAD_DIR for video
     if UPLOAD_DIR.exists():
+        import cv2
         for f in UPLOAD_DIR.iterdir():
             if f.is_file() and (f.stem == video_id or video_id in f.name):
                 try:
@@ -1063,9 +974,9 @@ def video_frame(video_id: str):
                     pass
 
     # Fallback to realistic CCTV perspective presets in public folder
-    public_dir = Path(__file__).resolve().parent.parent.parent / "lensql-ai" / "public"
+    public_dir = Path(__file__).resolve().parent.parent.parent / "public"
     if not public_dir.exists():
-        public_dir = Path(__file__).resolve().parent.parent.parent / "vigilant-ai" / "public"
+        public_dir = Path(__file__).resolve().parent.parent.parent / "lensql-ai" / "public"
     candidates = [
         public_dir / "cam-entrance.jpg",
         public_dir / "cam-warehouse.jpg",
@@ -1135,13 +1046,265 @@ def memory_query(req: MemoryQueryRequest):
     return query_intelligence(query=req.query, video_id=req.video_id)
 
 
+@app.get("/api/events/{clip_id}/frame")
+def event_frame(clip_id: str):
+    """Return the captured JPEG snapshot for a specific event clip (used by mobile call alert & UI)."""
+    clip_path = FRAMES_DIR / f"{clip_id}.jpg"
+    if clip_path.exists():
+        return FileResponse(str(clip_path), media_type="image/jpeg")
+    # Fallback to session/video frame if clip snapshot wasn't saved separately
+    prefix = clip_id.rsplit("_w", 1)[0] if "_w" in clip_id else clip_id
+    return video_frame(prefix)
+
+
+# ─── Live Laptop Webcam Streaming ────────────────────────────────────────────
+
+@app.websocket("/ws/webcam/{session_id}")
+async def webcam_stream_ws(
+    websocket: WebSocket,
+    session_id: str,
+    camera_name: str = "Laptop Webcam",
+    conf: float = 0.25,
+):
+    """
+    Real-time laptop webcam ingestion over WebSocket.
+    Accepts JPEG bytes or JSON {"frame": "data:image/jpeg;base64,..."} and streams
+    back live YOLO+ByteTrack bounding boxes and completed window events.
+    """
+    import asyncio
+    from services.live_webcam import webcam_manager
+
+    await websocket.accept()
+    loop = asyncio.get_running_loop()
+
+    async def _send_ws(msg: Dict[str, Any]):
+        try:
+            await websocket.send_json(msg)
+        except Exception:
+            pass
+
+    sess = webcam_manager.create_session(
+        session_id=session_id,
+        camera_name=camera_name,
+        loop=loop,
+        send_json_cb=_send_ws,
+        on_severe_alert_cb=_auto_dispatch_severe_alerts,
+    )
+
+    try:
+        await websocket.send_json({
+            "type": "session_ready",
+            "session_id": session_id,
+            "camera_name": camera_name,
+        })
+        while True:
+            packet = await websocket.receive()
+            if packet.get("type") == "websocket.disconnect":
+                break
+
+            frame = None
+            if packet.get("bytes"):
+                frame = sess.decode_frame(payload_bytes=packet["bytes"])
+            elif packet.get("text"):
+                txt = packet["text"]
+                if txt.startswith("{"):
+                    try:
+                        data = json.loads(txt)
+                        if data.get("type") == "stop":
+                            break
+                        if data.get("frame"):
+                            frame = sess.decode_frame(b64_str=data["frame"])
+                    except Exception:
+                        pass
+                else:
+                    frame = sess.decode_frame(b64_str=txt)
+
+            if frame is not None:
+                det_msg = await asyncio.to_thread(sess.process_incoming_frame, frame, conf)
+                await websocket.send_json(det_msg)
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        print(f"[WebcamWS] Session {session_id} error: {e}")
+    finally:
+        webcam_manager.remove_session(session_id)
+
+
+@app.get("/api/webcam/sessions")
+def list_webcam_sessions():
+    from services.live_webcam import webcam_manager
+    return {"sessions": webcam_manager.list_sessions()}
+
+
+@app.post("/api/webcam/{session_id}/stop")
+def stop_webcam_session(session_id: str, summarize: bool = Query(False)):
+    """Stop a live webcam session; optionally run a single Gemini holistic summary on demand."""
+    from services.live_webcam import webcam_manager
+    summary_stats = webcam_manager.remove_session(session_id)
+    synthesis = None
+    if summarize:
+        from services.db import get_events, save_video_summary, list_videos
+        from services.gemini_synthesis import synthesize_video
+        from services.ingest import _validate_synthesis
+        events = get_events(video_id=session_id, limit=500)
+        if events:
+            vname = session_id
+            for v in list_videos():
+                if v["id"] == session_id:
+                    vname = v.get("name", session_id)
+                    break
+            synthesis = _validate_synthesis(synthesize_video(events, vname), events)
+            save_video_summary(session_id, synthesis)
+    return {"status": "stopped", "session": summary_stats, "summary": synthesis}
+
+
+# ─── Free Mobile Call-Alert Dispatch (WebSocket + REST) ───────────────────────
+
+@app.get("/phone-alert", response_class=HTMLResponse)
+def mobile_phone_alert_page():
+    """Zero-install mobile browser Call-Alert receiver page (works directly over Colab tunnel)."""
+    from services.phone_alert_html import PHONE_ALERT_HTML
+    return HTMLResponse(content=PHONE_ALERT_HTML)
+
+
+@app.websocket("/ws/device/alerts")
+async def mobile_device_alerts_ws(
+    websocket: WebSocket,
+    device_id: str = "android-guard-1",
+    device_name: str = "Guard Android Phone",
+    platform: str = "android",
+):
+    """Persistent WebSocket channel for the mini Android / Mobile-Web Call-Alert receiver."""
+    from services.mobile_dispatch import mobile_hub
+
+    await websocket.accept()
+    await mobile_hub.register_device(device_id, device_name, websocket, platform=platform)
+    try:
+        await websocket.send_json({
+            "type": "registered",
+            "device_id": device_id,
+            "device_name": device_name,
+        })
+        while True:
+            raw = await websocket.receive_text()
+            mobile_hub.touch_device(device_id)
+            try:
+                msg = json.loads(raw)
+            except Exception:
+                continue
+
+            mtype = msg.get("type")
+            if mtype == "ping":
+                await websocket.send_json({"type": "pong", "ts": time.time()})
+            elif mtype == "response":
+                mobile_hub.record_response(
+                    clip_id=str(msg.get("clip_id", "")),
+                    video_id=str(msg.get("video_id", "")),
+                    action=str(msg.get("action", "accepted")),
+                    device_id=device_id,
+                    caption=msg.get("caption"),
+                    stage=msg.get("stage"),
+                    score=msg.get("score"),
+                )
+    except WebSocketDisconnect:
+        pass
+    except Exception as e:
+        print(f"[MobileWS] Device {device_id} error: {e}")
+    finally:
+        await mobile_hub.unregister_device(device_id)
+
+
+@app.websocket("/ws/dashboard/alerts")
+async def dashboard_alerts_ws(websocket: WebSocket):
+    """Push real-time mobile call statuses and responses to the React dashboard."""
+    from services.mobile_dispatch import mobile_hub
+    await websocket.accept()
+    await mobile_hub.register_dashboard_ws(websocket)
+    try:
+        await websocket.send_json({
+            "type": "mobile_device_status",
+            "connected_count": len(mobile_hub.list_connected_devices()),
+            "devices": mobile_hub.list_connected_devices(),
+        })
+        while True:
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        mobile_hub.unregister_dashboard_ws(websocket)
+
+
+@app.get("/api/integrations/mobile/devices")
+def get_mobile_devices():
+    from services.mobile_dispatch import mobile_hub
+    from services.db import list_alert_devices, get_mobile_alert_responses
+    return {
+        "connected": mobile_hub.list_connected_devices(),
+        "registered": list_alert_devices(),
+        "recent_responses": get_mobile_alert_responses(limit=25),
+    }
+
+
+@app.post("/api/integrations/mobile/test-call")
+def trigger_mobile_test_call(req: MobileTestCallRequest):
+    from services.mobile_dispatch import mobile_hub
+    clip_id = f"test_call_{int(time.time())}"
+    return mobile_hub.trigger_incoming_call(
+        clip_id=clip_id,
+        video_id="test_demo",
+        video_name=req.camera_name or "Laptop Webcam (Live Demo)",
+        stage=req.stage or "Stage C",
+        score=req.score or 0.92,
+        caption=req.caption or "Simulated critical alert to verify incoming call ring and TTS.",
+        force=True,
+    )
+
+
+@app.post("/api/alerts/{clip_id}/respond")
+def respond_to_mobile_alert(clip_id: str, req: MobileAlertResponseRequest):
+    from services.mobile_dispatch import mobile_hub
+    res = mobile_hub.record_response(
+        clip_id=clip_id,
+        video_id=req.video_id or "unknown",
+        action=req.action,
+        device_id=req.device_id,
+        caption=req.caption,
+        stage=req.stage,
+        score=req.score,
+    )
+    return {"status": "ok", "response": res}
+
+
+@app.get("/api/system/models")
+def system_models_status():
+    """Inspect active YOLO/Qwen/CLIP hardware status and Gemini quota savings."""
+    from services.model_manager import model_manager
+    from services.smart_gate import gemini_limiter
+    from services.mobile_dispatch import mobile_hub
+    return {
+        "models": model_manager.get_device_info(),
+        "gemini_quota": gemini_limiter.stats(),
+        "mobile_devices_online": len(mobile_hub.list_connected_devices()),
+    }
+
+
 # ─── Enterprise Dispatch & Notification Hub ──────────────────────────────────
 
 @app.get("/api/integrations/channels")
 def get_integration_channels():
     """List supported enterprise notification and dispatch connectors."""
+    from services.mobile_dispatch import mobile_hub
+    online_devices = len(mobile_hub.list_connected_devices())
     return {
         "channels": [
+            {
+                "id": "mobile_call",
+                "name": "Android Auto-Call Alert App",
+                "status": "active",
+                "type": "voice_call_sim",
+                "description": f"Free VoIP-style incoming phone call ring + AI TTS readout over WebSocket ({online_devices} device(s) online).",
+                "configured": online_devices > 0,
+            },
             {
                 "id": "telegram",
                 "name": "Telegram Bot Dispatch",

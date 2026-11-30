@@ -3,6 +3,7 @@ import LandingPage from './pages/LandingPage'
 import DashboardPage from './pages/DashboardPage'
 import VideoPage from './pages/VideoPage'
 import BenchmarkPage from './pages/BenchmarkPage'
+import PhoneAlertPage from './pages/PhoneAlertPage'
 import './index.css'
 
 export default function App() {
@@ -14,6 +15,7 @@ export default function App() {
         <Route path="/console" element={<Navigate to="/dashboard" replace />} />
         <Route path="/video/:videoId" element={<VideoPage />} />
         <Route path="/benchmarks" element={<BenchmarkPage />} />
+        <Route path="/phone-alert" element={<PhoneAlertPage />} />
       </Routes>
     </BrowserRouter>
   )

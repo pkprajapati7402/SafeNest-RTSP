@@ -11,6 +11,12 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      '/ws': {
+        target: process.env.VITE_BACKEND_URL || 'https://count-camcorder-brochures-pitch.trycloudflare.com',
+        ws: true,
+        changeOrigin: true,
+        secure: false,
+      },
     },
   },
 })

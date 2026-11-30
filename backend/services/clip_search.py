@@ -102,7 +102,10 @@ def _load_clip():
     _clip_device = "cuda" if torch.cuda.is_available() else "cpu"
     print(f"Loading CLIP encoder ({_clip_device.upper()})...")
 
-    _clip_model = CLIPModel.from_pretrained(CLIP_MODEL_ID, cache_dir=str(CACHE_DIR))
+    load_dtype = torch.float16 if _clip_device == "cuda" else torch.float32
+    _clip_model = CLIPModel.from_pretrained(
+        CLIP_MODEL_ID, cache_dir=str(CACHE_DIR), torch_dtype=load_dtype
+    )
     _clip_model.to(_clip_device)
     _clip_model.eval()
     _clip_processor = CLIPProcessor.from_pretrained(CLIP_MODEL_ID, cache_dir=str(CACHE_DIR))
@@ -141,6 +144,8 @@ def encode_images(images: List[Any]) -> List[float]:
     _load_clip()
     ci = _clip_processor(images=images, return_tensors="pt", padding=True)
     pixel_values = ci["pixel_values"].to(_clip_device)
+    if _clip_device == "cuda":
+        pixel_values = pixel_values.half()
     with torch.no_grad():
         vision_out = _clip_model.vision_model(pixel_values=pixel_values)
         pooled     = vision_out.pooler_output
