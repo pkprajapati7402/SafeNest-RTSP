@@ -91,7 +91,7 @@ def should_run_qwen(
         return True, f"close_contact({contact_score:.2f})"
     if any(k in HIGH_RISK_CLASSES for k in objects_seen):
         return True, "high_risk_object"
-    if clip_threats.get("threat_margin", 0.0) >= 0.03 and clip_threats.get("top_threat_score", 0.0) >= 0.22:
+    if clip_threats.get("threat_margin", 0.0) >= 0.015 and clip_threats.get("top_threat_score", 0.0) >= 0.18:
         return True, f"clip_threat({clip_threats.get('top_threat')})"
     # Periodic check every 4th active window when subjects are present
     if (people_count >= 1 or vehicle_count >= 1) and (window_idx % 4 == 0):

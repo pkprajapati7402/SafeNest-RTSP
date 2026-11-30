@@ -146,13 +146,16 @@ class WebcamSession:
         self._latest_track_state = det
         people_boxes_px = det.pop("people_boxes_px", [])
 
-        # Fast non-blocking masked-intruder / weapon watchdog (~every 0.9s when people/weapons seen)
+        # Fast non-blocking masked-intruder / intrusion / weapon watchdog (~every 0.8s)
         now_t = time.time()
         has_weapon = any(k in ("knife", "scissors") for k in det.get("objects", {}))
         if (
             not self.stopped
             and not self._fast_check_busy
-            and (has_weapon or (det["people_count"] >= 1 and (now_t - self._last_fast_check_t >= 0.9)))
+            and (
+                has_weapon
+                or ((det["people_count"] >= 1 or motion_score >= 0.02) and (now_t - self._last_fast_check_t >= 0.8))
+            )
         ):
             self._fast_check_busy = True
             self._last_fast_check_t = now_t
@@ -232,12 +235,21 @@ class WebcamSession:
         """
         try:
             weapon_found = any(k in ("knife", "scissors") for k in objects_seen)
-            mask_res = {"detected": False, "margin": 0.0, "pos_score": 0.0, "neg_score": 0.0}
-            if people_boxes_px:
-                mask_res = model_manager.check_masked_intruder_clip(
-                    frame_bgr=frame_bgr,
-                    person_boxes_px=people_boxes_px,
-                )
+            mask_res = model_manager.check_masked_intruder_clip(
+                frame_bgr=frame_bgr,
+                person_boxes_px=people_boxes_px,
+            )
+
+            from PIL import Image
+            from services.clip_search import encode_images
+            clip_vec = [0.0] * 768
+            clip_threats: Dict[str, Any] = {"top_threat": None, "threat_margin": 0.0, "top_threat_score": 0.0}
+            try:
+                pil_img = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+                clip_vec = encode_images([pil_img])
+                clip_threats = model_manager.classify_clip_threats(clip_vec)
+            except Exception:
+                pass
 
             if mask_res.get("detected"):
                 self._mask_streak += 1
@@ -245,18 +257,32 @@ class WebcamSession:
                 self._mask_streak = 0
                 self._live_masked_flag = False
 
+            top_threat = clip_threats.get("top_threat")
+            threat_margin = float(clip_threats.get("threat_margin", 0.0) or 0.0)
+            clip_intrusion = (
+                top_threat in ("masked_intruder", "violence", "weapon", "intrusion", "stealing", "fire_smoke", "fallen")
+                and threat_margin >= 0.018
+            )
+
             # Trigger instantly if:
             # - weapon detected, OR
-            # - strong single-frame mask margin (>= 0.032), OR
-            # - 2 consecutive mask checks (~1.8s)
+            # - strong single-frame mask margin (>= 0.015), OR
+            # - 2 consecutive mask checks (~1.6s), OR
+            # - CLIP zero-shot threat clearly above normal baseline (masked/violence/weapon/intrusion/etc.)
             mask_confirmed = bool(
-                mask_res.get("detected")
-                and (mask_res.get("margin", 0.0) >= 0.032 or self._mask_streak >= 2)
+                (mask_res.get("detected") and (mask_res.get("margin", 0.0) >= 0.015 or self._mask_streak >= 2))
+                or (top_threat == "masked_intruder" and threat_margin >= 0.018)
             )
             if mask_confirmed:
                 self._live_masked_flag = True
 
-            if not (weapon_found or mask_confirmed):
+            print(
+                f"[FastWatchdog] people={len(people_boxes_px)} motion={motion_score:.3f} "
+                f"mask={mask_res.get('detected')} margin={mask_res.get('margin')} streak={self._mask_streak} "
+                f"threat={top_threat}({threat_margin:.3f})"
+            )
+
+            if not (weapon_found or mask_confirmed or clip_intrusion):
                 return
 
             now_t = time.time()
@@ -265,13 +291,25 @@ class WebcamSession:
                 return
             self._last_instant_alert_t = now_t
 
-            label = "weapon_detected" if weapon_found else "masked_intruder"
-            score = 0.92 if weapon_found else min(0.95, round(0.86 + max(0.0, mask_res.get("margin", 0.0)), 2))
-            caption = (
-                f"Critical alert: high-risk weapon ({', '.join(objects_seen.keys())}) detected on {self.camera_name}. Immediate action required."
-                if weapon_found
-                else f"Critical alert: masked or disguised intruder detected on {self.camera_name}. Immediate verification required."
-            )
+            if weapon_found or top_threat == "weapon":
+                label = "weapon_detected"
+                score = 0.92
+                caption = f"Critical alert: weapon or dangerous object detected on {self.camera_name}. Immediate action required."
+            elif mask_confirmed:
+                label = "masked_intruder"
+                score = min(0.95, round(0.86 + max(0.0, mask_res.get("margin", 0.0)), 2))
+                caption = f"Critical alert: masked or disguised intruder detected on {self.camera_name}. Immediate verification required."
+            else:
+                threat_to_label = {
+                    "violence": "physical_altercation",
+                    "stealing": "theft_detected",
+                    "fallen": "person_fallen",
+                    "fire_smoke": "fire_smoke_detected",
+                    "intrusion": "perimeter_breach",
+                }
+                label = threat_to_label.get(str(top_threat), "perimeter_breach")
+                score = min(0.90, round(0.80 + max(0.0, threat_margin), 2))
+                caption = f"Critical alert: {label.replace('_', ' ')} activity detected on {self.camera_name}. Immediate verification required."
 
             w_idx = self.window_index
             self.window_index += 1
@@ -280,15 +318,6 @@ class WebcamSession:
             try:
                 cv2.imwrite(str(FRAMES_DIR / f"{clip_id}.jpg"), frame_bgr)
                 cv2.imwrite(str(FRAMES_DIR / f"{self.session_id}.jpg"), frame_bgr)
-            except Exception:
-                pass
-
-            from PIL import Image
-            from services.clip_search import encode_images
-            clip_vec = [0.0] * 768
-            try:
-                pil_img = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
-                clip_vec = encode_images([pil_img])
             except Exception:
                 pass
 
@@ -464,11 +493,17 @@ class WebcamSession:
                     self.loop,
                 )
 
-            # Severe alert dispatch (Stage C, score >= 0.72, or sustained 2+ consecutive Stage B)
+            # Severe alert dispatch (Stage C, high-risk label, score >= 0.65, or sustained 2+ consecutive Stage B)
+            top_lbl = str(clean_event.get("event", {}).get("label", ""))
             is_severe = (
                 stage == "C"
-                or score >= 0.72
+                or score >= 0.65
                 or self.consecutive_stage_b >= 2
+                or top_lbl in (
+                    "masked_intruder", "weapon_detected", "physical_altercation",
+                    "theft_detected", "shoplifting_detected", "perimeter_breach",
+                    "person_fallen", "fire_smoke_detected",
+                )
             )
             if is_severe and self.on_severe_alert_cb:
                 self.on_severe_alert_cb(self.session_id, self.camera_name, [clean_event])

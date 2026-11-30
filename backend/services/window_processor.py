@@ -120,15 +120,15 @@ def process_window_frames(
     # Boost prelim score if CLIP zero-shot detects masked intruder, strong threat semantics, or weapon object
     if mask_clip.get("detected") or (
         clip_threats.get("top_threat") == "masked_intruder"
-        and clip_threats.get("threat_margin", 0.0) >= 0.03
+        and clip_threats.get("threat_margin", 0.0) >= 0.015
     ):
         prelim_score = max(prelim_score, 0.85)
         prelim_stage = "C"
     elif any(k in ("knife", "scissors") for k in objects_seen):
         prelim_score = max(prelim_score, 0.72)
         prelim_stage = "C"
-    elif clip_threats.get("threat_margin", 0.0) >= 0.05 and clip_threats.get("top_threat_score", 0.0) >= 0.25:
-        prelim_score = max(prelim_score, 0.48)
+    elif clip_threats.get("threat_margin", 0.0) >= 0.018 and clip_threats.get("top_threat_score", 0.0) >= 0.18:
+        prelim_score = max(prelim_score, 0.68)
         if prelim_stage == "none":
             prelim_stage = "B"
 
@@ -173,14 +173,14 @@ def process_window_frames(
         vlm_source == "qwen2.5-vl"
         and not vlm_flags["is_masked_intruder"]
         and not any(w in caption_text.lower() for w in ("mask", "balaclava", "bandana", "disguis", "face covering"))
-        and mask_clip.get("margin", 0.0) < 0.045
+        and mask_clip.get("margin", 0.0) < 0.025
     )
     masked_confirmed = bool(
         vlm_flags["is_masked_intruder"]
         or (mask_clip.get("detected") and not qwen_explicitly_cleared_mask)
         or (
             clip_threats.get("top_threat") == "masked_intruder"
-            and clip_threats.get("threat_margin", 0.0) >= 0.035
+            and clip_threats.get("threat_margin", 0.0) >= 0.018
             and not qwen_explicitly_cleared_mask
         )
     )
@@ -252,9 +252,16 @@ def process_window_frames(
         alert_stage = "C"
         if "masked_intruder" not in tags:
             tags.insert(0, "masked_intruder")
-    elif vlm_flags["is_fighting"] or vlm_flags["is_stealing"]:
-        alert_score = max(alert_score, 0.74)
-        alert_stage = "C" if alert_score >= 0.70 else "B"
+    elif vlm_flags["is_fighting"] or vlm_flags["is_stealing"] or (
+        vlm_flags["is_erratic"] and (people_max >= 1 or peak_motion >= 0.15)
+    ):
+        alert_score = max(alert_score, 0.78)
+        alert_stage = "C"
+    elif clip_threats.get("threat_margin", 0.0) >= 0.025 and clip_threats.get("top_threat") in (
+        "violence", "weapon", "intrusion", "stealing", "fire_smoke", "fallen"
+    ):
+        alert_score = max(alert_score, 0.76)
+        alert_stage = "C"
 
     # ── Tier 2: Optional Rate-Limited Gemini Borderline Tie-Breaker ───────────
     gem_verify = verify_borderline_with_gemini(

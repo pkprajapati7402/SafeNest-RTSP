@@ -33,7 +33,7 @@ YOLO_CANDIDATES = [
 YOLO_CANDIDATES = [m for m in YOLO_CANDIDATES if m]
 
 YOLO_CONF = float(os.environ.get("YOLO_CONF", "0.25"))
-MASK_CLIP_MARGIN = float(os.environ.get("MASK_CLIP_MARGIN", "0.022"))
+MASK_CLIP_MARGIN = float(os.environ.get("MASK_CLIP_MARGIN", "0.008"))
 QWEN_MODEL_ID = os.environ.get("QWEN_MODEL_ID", "Qwen/Qwen2.5-VL-3B-Instruct")
 ENABLE_QWEN_ENV = os.environ.get("ENABLE_QWEN", "auto").strip().lower()
 
@@ -46,22 +46,23 @@ VEHICLE_CLASSES = {"car", "truck", "bus", "motorcycle", "bicycle", "forklift"}
 
 # Zero-shot CLIP threat prompts (encoded once on first use, ~1ms per window thereafter)
 CLIP_THREAT_PROMPTS: Dict[str, str] = {
-    "masked_intruder": "security camera footage of a masked intruder wearing a ski mask, balaclava, or face mask covering their face",
-    "violence":   "security camera footage of two people fighting, punching, or physically attacking",
-    "stealing":   "security camera footage of a person stealing or concealing an item from a table or shelf",
-    "fallen":     "security camera footage of a person fallen unconscious or lying on the floor",
-    "weapon":     "security camera footage of a person holding a knife, gun, or dangerous weapon",
-    "fire_smoke": "security camera footage showing fire, flames, or heavy smoke",
-    "normal":     "security camera footage of an unmasked person walking or sitting calmly and normally",
+    "masked_intruder": "camera frame of a masked intruder wearing a ski mask, balaclava, bandana, or face covering",
+    "violence":   "camera frame of people fighting, punching, or physically attacking",
+    "stealing":   "camera frame of a person stealing or concealing an item from a shelf or table",
+    "fallen":     "camera frame of a person fallen unconscious or lying on the floor",
+    "weapon":     "camera frame of a person holding or aiming a knife, gun, or weapon",
+    "intrusion":  "camera frame of a hooded or disguised intruder breaking in or prowling suspiciously",
+    "fire_smoke": "camera frame showing fire, flames, or heavy smoke",
+    "normal":     "camera frame of an unmasked person sitting or walking calmly with bare face visible",
 }
 
 MASK_POSITIVE_PROMPTS: List[str] = [
-    "a close-up of a person wearing a ski mask, balaclava, face mask, or bandana covering their nose and mouth",
-    "a disguised intruder wearing a mask or hood hiding their face",
+    "a camera frame of a person wearing a ski mask, balaclava, face mask, cloth, or scarf covering their nose and mouth",
+    "a camera frame of a masked or disguised intruder hiding their face with a mask, bandana, or hood",
 ]
 MASK_NEGATIVE_PROMPTS: List[str] = [
-    "a close-up of a person with an uncovered bare face showing their nose, mouth, and chin",
-    "a normal unmasked person, possibly wearing eyeglasses, looking at a webcam",
+    "a camera frame of a person with a completely bare uncovered face, visible nose, and visible mouth",
+    "a camera frame of an unmasked person with bare skin on their chin, mouth, and nose",
 ]
 
 
@@ -433,7 +434,11 @@ class ModelManager:
                     if c is not None:
                         crops.append(c)
             if not crops:
-                return {"detected": False, "margin": 0.0, "pos_score": 0.0, "neg_score": 0.0}
+                # Fallback when masked close-up face causes YOLO to miss 'person': inspect upper-center frame
+                h, w = frame_bgr.shape[:2]
+                center_crop = frame_bgr[int(h * 0.05):int(h * 0.85), int(w * 0.15):int(w * 0.85)]
+                if center_crop.size > 0:
+                    crops.append(center_crop)
 
         if not crops:
             return {"detected": False, "margin": 0.0, "pos_score": 0.0, "neg_score": 0.0}
@@ -463,7 +468,7 @@ class ModelManager:
                     best_pos = pos
                     best_neg = neg
 
-            detected = best_margin >= MASK_CLIP_MARGIN and best_pos >= 0.21
+            detected = best_margin >= MASK_CLIP_MARGIN and best_pos >= 0.15
             return {
                 "detected": bool(detected),
                 "margin": round(best_margin, 4),

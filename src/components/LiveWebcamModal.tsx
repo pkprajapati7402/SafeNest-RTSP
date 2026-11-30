@@ -71,6 +71,12 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                 } else if (msg.type === 'mobile_call_response') {
                     setCallNotification(`Phone responded: ${String(msg.action).toUpperCase()} (${msg.clip_id})`)
                     setTimeout(() => setCallNotification(null), 6000)
+                } else if (msg.type === 'call_dispatch_status') {
+                    setTestCallMsg(msg.message || '')
+                    if (msg.delivered) {
+                        setCallNotification(msg.message)
+                        setTimeout(() => setCallNotification(null), 6000)
+                    }
                 }
             } catch { /* ignore */ }
         }

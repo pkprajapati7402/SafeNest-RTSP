@@ -168,12 +168,18 @@ class MobileDispatchHub:
         }
 
         if device_count == 0:
-            return {
+            res = {
                 "status": "no_devices",
                 "delivered": False,
                 "connected_devices": 0,
-                "message": "No Android alert devices currently connected.",
+                "message": "Critical alert triggered, but no phone is connected to /phone-alert.",
             }
+            if self._loop and self._loop.is_running():
+                asyncio.run_coroutine_threadsafe(
+                    self._broadcast_dashboard({"type": "call_dispatch_status", **res}),
+                    self._loop,
+                )
+            return res
 
         if self._loop and self._loop.is_running():
             fut = asyncio.run_coroutine_threadsafe(self._send_to_devices(payload), self._loop)
@@ -186,13 +192,18 @@ class MobileDispatchHub:
                     "connected_devices": device_count,
                     "message": str(e),
                 }
-            return {
+            res = {
                 "status": "ringing" if sent > 0 else "no_devices",
                 "delivered": sent > 0,
                 "connected_devices": sent,
                 "clip_id": clip_id,
-                "message": f"Incoming call alert ringing on {sent} Android device(s).",
+                "message": f"Incoming call alert ringing on {sent} mobile device(s).",
             }
+            asyncio.run_coroutine_threadsafe(
+                self._broadcast_dashboard({"type": "call_dispatch_status", **res}),
+                self._loop,
+            )
+            return res
 
         return {
             "status": "loop_unavailable",

@@ -257,13 +257,18 @@ def send_telegram_incident_alert(
 def _auto_dispatch_severe_alerts(video_id: str, video_name: str, alerts: list):
     """
     Automatically notify security operations via Telegram and Mobile Call-Alert App
-    if Stage C (Critical) or high-threat alerts are detected.
+    if Stage C (Critical), high-risk intrusion/violence labels, or sustained Stage B alerts occur.
     """
-    # Check for severe/Stage C alerts
+    critical_labels = {
+        "masked_intruder", "weapon_detected", "physical_altercation",
+        "theft_detected", "shoplifting_detected", "perimeter_breach",
+        "person_fallen", "fire_smoke_detected",
+    }
     severe_alerts = [
         a for a in alerts
-        if str(a.get("alert", {}).get("stage", "")).upper() in ("C", "STAGE C", "STAGE-C")
-        or float(a.get("alert", {}).get("score", 0.0) or 0.0) >= 0.72
+        if str(a.get("alert", {}).get("stage", "")).upper() in ("C", "STAGE C", "STAGE-C", "B", "STAGE B", "STAGE-B")
+        or float(a.get("alert", {}).get("score", 0.0) or 0.0) >= 0.55
+        or str(a.get("event", {}).get("label", "")) in critical_labels
     ]
     if not severe_alerts:
         return
