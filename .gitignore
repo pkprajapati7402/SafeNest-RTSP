@@ -1,48 +1,24 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-dist/
-build/
-.venv/
-venv/
-env/
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
 
-# SQLite databases
-*.db
-*.db-shm
-*.db-wal
-vigilant.db
+node_modules
+dist
+dist-ssr
+*.local
 
-# Large media & uploads
-uploads/
-results/
-frames/
-*.mp4
-*.avi
-*.mkv
-*.mov
-
-# Node / Frontend
-node_modules/
-.npm
-dist/
-
-# Environment variables & secrets
-.env
-.env.*
-!.env.example
-
-# Cache & Temporary
-.clip_cache/
-vectordb_data/
-output*.txt
-temp_events*.json
-sample_events*.json
-
-# OS & IDE
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
 .DS_Store
-Thumbs.db
-.vscode/
-.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
