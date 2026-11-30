@@ -7,12 +7,12 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: process.env.VITE_BACKEND_URL || 'https://count-camcorder-brochures-pitch.trycloudflare.com',
+        target: process.env.VITE_BACKEND_URL || 'https://smart-rail-man-spies.trycloudflare.com',
         changeOrigin: true,
         secure: false,
       },
       '/ws': {
-        target: process.env.VITE_BACKEND_URL || 'https://count-camcorder-brochures-pitch.trycloudflare.com',
+        target: process.env.VITE_BACKEND_URL || 'https://smart-rail-man-spies.trycloudflare.com',
         ws: true,
         changeOrigin: true,
         secure: false,

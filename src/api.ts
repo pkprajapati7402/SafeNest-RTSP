@@ -401,7 +401,14 @@ export const api = {
       recent_responses: MobileAlertResponseRecord[];
     }>('/integrations/mobile/devices'),
 
-  mobileTestCall: (payload?: { camera_name?: string; stage?: string; score?: number; caption?: string }) =>
+  mobileTestCall: (payload?: {
+    camera_name?: string;
+    stage?: string;
+    score?: number;
+    caption?: string;
+    video_id?: string;
+    clip_id?: string;
+  }) =>
     apiFetch<{ status: string; delivered: boolean; connected_devices: number; message: string }>(
       '/integrations/mobile/test-call',
       { method: 'POST', body: JSON.stringify(payload ?? {}) }

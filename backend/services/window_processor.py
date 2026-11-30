@@ -89,6 +89,9 @@ def process_window_frames(
             print(f"[WindowProcessor] CLIP encode warning: {e}")
 
     clip_threats = model_manager.classify_clip_threats(clip_embedding)
+    mask_clip = model_manager.check_masked_intruder_clip(
+        person_crops_bgr=track_data.get("person_crops_bgr")
+    )
 
     # Initial signal scoring (before VLM caption) to gate Qwen & Gemini
     prelim_hyps, prelim_tags = label_from_signals(
@@ -114,8 +117,14 @@ def process_window_frames(
         caption_threats=[],
     )
 
-    # Boost prelim score if CLIP zero-shot detects strong threat semantics or weapon object
-    if any(k in ("knife", "scissors") for k in objects_seen):
+    # Boost prelim score if CLIP zero-shot detects masked intruder, strong threat semantics, or weapon object
+    if mask_clip.get("detected") or (
+        clip_threats.get("top_threat") == "masked_intruder"
+        and clip_threats.get("threat_margin", 0.0) >= 0.03
+    ):
+        prelim_score = max(prelim_score, 0.85)
+        prelim_stage = "C"
+    elif any(k in ("knife", "scissors") for k in objects_seen):
         prelim_score = max(prelim_score, 0.72)
         prelim_stage = "C"
     elif clip_threats.get("threat_margin", 0.0) >= 0.05 and clip_threats.get("top_threat_score", 0.0) >= 0.25:
@@ -124,7 +133,12 @@ def process_window_frames(
             prelim_stage = "B"
 
     # ── Tier 1: Local Qwen2.5-VL (gated) ──────────────────────────────────────
-    vlm_flags = {"is_fighting": False, "is_stealing": False, "is_erratic": False}
+    vlm_flags = {
+        "is_masked_intruder": False,
+        "is_fighting": False,
+        "is_stealing": False,
+        "is_erratic": False,
+    }
     caption_text = ""
     vlm_source = "local-cv"
     qwen_ms = 0
@@ -144,6 +158,7 @@ def process_window_frames(
         qwen_res = model_manager.analyze_keyframes_qwen(kf_pil)
         if qwen_res and qwen_res.get("description"):
             caption_text = qwen_res["description"]
+            vlm_flags["is_masked_intruder"] = qwen_res.get("is_masked_intruder", False)
             vlm_flags["is_fighting"] = qwen_res.get("is_fighting", False)
             vlm_flags["is_stealing"] = qwen_res.get("is_stealing", False)
             vlm_flags["is_erratic"] = qwen_res.get("is_erratic", False)
@@ -153,8 +168,27 @@ def process_window_frames(
     # Count saved Gemini call whenever we avoided calling Gemini
     gemini_limiter.record_saved()
 
+    # Determine masked intruder confirmation (Qwen flag OR strong CLIP head-crop match)
+    qwen_explicitly_cleared_mask = (
+        vlm_source == "qwen2.5-vl"
+        and not vlm_flags["is_masked_intruder"]
+        and not any(w in caption_text.lower() for w in ("mask", "balaclava", "bandana", "disguis", "face covering"))
+        and mask_clip.get("margin", 0.0) < 0.045
+    )
+    masked_confirmed = bool(
+        vlm_flags["is_masked_intruder"]
+        or (mask_clip.get("detected") and not qwen_explicitly_cleared_mask)
+        or (
+            clip_threats.get("top_threat") == "masked_intruder"
+            and clip_threats.get("threat_margin", 0.0) >= 0.035
+            and not qwen_explicitly_cleared_mask
+        )
+    )
+
     if not caption_text:
-        top_prelim_label = prelim_hyps[0]["label"] if prelim_hyps else "activity_detected"
+        top_prelim_label = "masked_intruder" if masked_confirmed else (
+            prelim_hyps[0]["label"] if prelim_hyps else "activity_detected"
+        )
         caption_text = build_local_caption(
             people_count=people_max,
             vehicle_count=vehicle_max,
@@ -165,6 +199,8 @@ def process_window_frames(
             end_sec=end_sec,
             clip_threats=clip_threats,
         )
+        if masked_confirmed:
+            caption_text = f"CRITICAL ALERT: Masked or disguised intruder detected. {caption_text}"
 
     # ── Final Signal Labeling + Alert Scoring ─────────────────────────────────
     hypotheses, tags = label_from_signals(
@@ -177,6 +213,8 @@ def process_window_frames(
         caption=caption_text,
     )
 
+    if masked_confirmed and not any(h["label"] == "masked_intruder" for h in hypotheses):
+        hypotheses.insert(0, {"label": "masked_intruder", "confidence": 0.92, "severity": "critical"})
     if vlm_flags["is_fighting"] and not any(h["label"] == "physical_altercation" for h in hypotheses):
         hypotheses.insert(0, {"label": "physical_altercation", "confidence": 0.85, "severity": "high"})
     if vlm_flags["is_stealing"] and not any(h["label"] == "theft_detected" for h in hypotheses):
@@ -192,10 +230,12 @@ def process_window_frames(
         "people_count": float(people_max),
         "vehicle_count": float(vehicle_max),
         "vlm_flags": {
+            "masked_intruder": masked_confirmed,
             "fighting": vlm_flags["is_fighting"],
             "stealing": vlm_flags["is_stealing"],
             "erratic": vlm_flags["is_erratic"],
         },
+        "mask_check": mask_clip,
         "vlm_source": vlm_source,
         "gate_reason": gate_reason,
     }
@@ -207,7 +247,12 @@ def process_window_frames(
         caption_threats=caption_threats,
     )
 
-    if vlm_flags["is_fighting"] or vlm_flags["is_stealing"]:
+    if masked_confirmed:
+        alert_score = max(alert_score, 0.88)
+        alert_stage = "C"
+        if "masked_intruder" not in tags:
+            tags.insert(0, "masked_intruder")
+    elif vlm_flags["is_fighting"] or vlm_flags["is_stealing"]:
         alert_score = max(alert_score, 0.74)
         alert_stage = "C" if alert_score >= 0.70 else "B"
 

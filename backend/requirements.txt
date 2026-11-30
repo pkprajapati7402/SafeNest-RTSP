@@ -16,6 +16,7 @@ google-generativeai
 torch
 torchvision
 ultralytics>=8.3.0
+lap>=0.5.12
 transformers>=4.49.0
 accelerate>=0.26.0
 qwen-vl-utils>=0.0.8

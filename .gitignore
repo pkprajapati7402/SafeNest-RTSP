@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+
+# Notebook
+LensQL_AI.ipynb
+LensQL_AI_RTSP.ipynb

@@ -1,6 +1,6 @@
 """
-Standalone zero-install Mobile Web Call-Alert Receiver served directly by FastAPI at /phone-alert.
-Allows opening https://<colab-tunnel>.trycloudflare.com/phone-alert directly on any phone
+Standalone zero-install Mobile Web Call-Alert Receiver served directly by FastAPI at / and /phone-alert.
+Allows opening https://<colab-tunnel>.trycloudflare.com directly on any phone
 without needing Android Studio, APK builds, or a separate frontend tunnel.
 """
 
@@ -9,7 +9,7 @@ PHONE_ALERT_HTML = """<!doctype html>
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>SafeNest Phone Call Receiver</title>
+  <title>SafeNest Security Dispatch</title>
   <style>
     * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
     body { margin: 0; background: #f8fafc; color: #0f172a; }
@@ -48,26 +48,26 @@ PHONE_ALERT_HTML = """<!doctype html>
     <div class="hdr">
       <div class="logo">SN</div>
       <div>
-        <div style="font-weight:800;font-size:17px;">SafeNest Phone Call Receiver</div>
-        <div style="font-size:12px;color:#64748b;">Zero-install browser alert ring &amp; AI voice caller</div>
+        <div style="font-weight:800;font-size:17px;">SafeNest Security Receiver</div>
+        <div style="font-size:12px;color:#64748b;">Live perimeter call dispatch &amp; AI voice briefing</div>
       </div>
     </div>
 
     <div class="card">
       <div class="row">
         <span style="font-size:12px;font-weight:700;color:#64748b;text-transform:uppercase;">Status</span>
-        <span id="statusBadge" class="badge">Disarmed</span>
+        <span id="statusBadge" class="badge">Standby</span>
       </div>
-      <label>Device Label</label>
-      <input id="devName" value="Mobile Browser Guard" />
-      <button id="armBtn" class="btn-primary">Arm Phone &amp; Unlock Ringtone</button>
-      <button id="testBtn" class="btn-soft">Local Test Ring &amp; Voice Briefing</button>
+      <label>Operator Device Name</label>
+      <input id="devName" value="Security Mobile Unit" />
+      <button id="armBtn" class="btn-primary">Arm Phone &amp; Enable Voice Alerts</button>
+      <button id="testBtn" class="btn-soft">Preview Incoming Call &amp; Voice</button>
       <div id="wakeInfo" style="font-size:11px;color:#64748b;text-align:center;margin-top:8px;"></div>
     </div>
 
     <div class="card">
-      <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">Activity Log</div>
-      <div id="logBox" class="log">Tap "Arm Phone" to connect to SafeNest.</div>
+      <div style="font-size:12px;font-weight:700;color:#334155;margin-bottom:6px;">Dispatch Log</div>
+      <div id="logBox" class="log">Tap "Arm Phone" to connect to SafeNest Dispatch.</div>
     </div>
   </div>
 
@@ -75,7 +75,7 @@ PHONE_ALERT_HTML = """<!doctype html>
     <div style="text-align:center;padding-top:16px;">
       <span id="callPill" class="pill">Incoming Security Call</span>
       <h1 style="margin:14px 0 6px;font-size:28px;">SafeNest AI Dispatch</h1>
-      <div id="callSub" style="color:#93c5fd;font-weight:700;font-size:14px;">Laptop Webcam · Stage C</div>
+      <div id="callSub" style="color:#93c5fd;font-weight:700;font-size:14px;">Main Entrance Camera · Stage C</div>
     </div>
     <div>
       <img id="snapImg" class="snap" alt="Snapshot" />
@@ -88,7 +88,7 @@ PHONE_ALERT_HTML = """<!doctype html>
       </div>
       <div id="connectedBtns" style="display:none;">
         <button id="ackBtn" class="btn-primary">Acknowledge &amp; End Call</button>
-        <button id="replayBtn" class="btn-soft" style="background:#1e293b;color:#fff;">Replay AI Voice</button>
+        <button id="replayBtn" class="btn-soft" style="background:#1e293b;color:#fff;">Replay Voice Message</button>
         <button id="falseBtn" class="btn-amber">Mark False Alarm</button>
       </div>
     </div>
@@ -98,7 +98,7 @@ PHONE_ALERT_HTML = """<!doctype html>
     const devId = localStorage.getItem('sn_web_id') || ('web_' + Math.random().toString(36).slice(2, 10));
     localStorage.setItem('sn_web_id', devId);
     const devNameInput = document.getElementById('devName');
-    devNameInput.value = localStorage.getItem('sn_web_name') || 'Mobile Browser Guard';
+    devNameInput.value = localStorage.getItem('sn_web_name') || 'Security Mobile Unit';
 
     let ws = null, armed = false, audioCtx = null, ringTimer = null, pingTimer = null, wakeLock = null, activeCall = null;
     const statusBadge = document.getElementById('statusBadge');
@@ -115,18 +115,29 @@ PHONE_ALERT_HTML = """<!doctype html>
       statusBadge.textContent = txt;
       statusBadge.className = 'badge ' + (cls || '');
     }
-    async function ensureAudio() {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === 'suspended') await audioCtx.resume();
+    async function ensureAudioAndSpeech() {
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!audioCtx) audioCtx = new AC();
+        if (audioCtx.state === 'suspended') await audioCtx.resume();
+      } catch {}
+      try {
+        if (window.speechSynthesis) {
+          window.speechSynthesis.getVoices();
+          const u = new SpeechSynthesisUtterance(' ');
+          u.volume = 0;
+          window.speechSynthesis.speak(u);
+        }
+      } catch {}
     }
     function ringBurst() {
       if (!audioCtx) return;
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(()=>{});
       const now = audioCtx.currentTime;
       const g = audioCtx.createGain();
       g.gain.setValueAtTime(0.001, now);
-      g.gain.exponentialRampToValueAtTime(0.35, now + 0.05);
-      g.gain.setValueAtTime(0.35, now + 1.0);
+      g.gain.exponentialRampToValueAtTime(0.38, now + 0.05);
+      g.gain.setValueAtTime(0.38, now + 1.0);
       g.gain.exponentialRampToValueAtTime(0.001, now + 1.15);
       g.connect(audioCtx.destination);
       [440, 480].forEach(f => {
@@ -142,14 +153,36 @@ PHONE_ALERT_HTML = """<!doctype html>
       if (ringTimer) { clearInterval(ringTimer); ringTimer = null; }
       if (navigator.vibrate) navigator.vibrate(0);
     }
+    function cleanSpeechCaption(raw) {
+      return String(raw || 'Critical security alert detected.')
+        .replace(/\\[\\d+(?:\\.\\d+)?s\\s*[–-]\\s*\\d+(?:\\.\\d+)?s\\]\\s*/gi, '')
+        .replace(/\\(margin=[^)]+\\)/gi, '')
+        .replace(/Classification:\\s*/gi, '')
+        .replace(/_/g, ' ')
+        .trim();
+    }
     function speak(call) {
       if (!window.speechSynthesis) return;
-      window.speechSynthesis.cancel();
-      const pct = Math.round((call.score || 0.9) * 100);
-      const u = new SpeechSynthesisUtterance(
-        `SafeNest security alert on ${call.camera_name}. ${call.stage}, confidence ${pct} percent. ${call.caption}`
-      );
-      window.speechSynthesis.speak(u);
+      try {
+        window.speechSynthesis.cancel();
+        const msg = cleanSpeechCaption(call.caption);
+        const cam = call.camera_name || 'monitored camera';
+        const stg = call.stage || 'Stage C';
+        const speech = `SafeNest security alert on ${cam}. ${stg} priority. ${msg}`;
+        // Delay 150ms after cancel() so Android Chrome does not drop the newly queued utterance
+        setTimeout(() => {
+          try {
+            const u = new SpeechSynthesisUtterance(speech);
+            u.rate = 0.98;
+            u.pitch = 1.0;
+            u.volume = 1.0;
+            const voices = window.speechSynthesis.getVoices();
+            const eng = voices.find(v => /en/i.test(v.lang));
+            if (eng) u.voice = eng;
+            window.speechSynthesis.speak(u);
+          } catch {}
+        }, 150);
+      } catch {}
     }
     function showCall(call) {
       stopRing();
@@ -159,7 +192,7 @@ PHONE_ALERT_HTML = """<!doctype html>
       document.getElementById('callCaption').textContent = call.caption || 'Critical incident detected.';
       document.getElementById('ringBtns').style.display = 'grid';
       document.getElementById('connectedBtns').style.display = 'none';
-      if (call.snapshot_path && !String(call.clip_id).startsWith('local_test') && !String(call.clip_id).startsWith('test_call')) {
+      if (call.snapshot_path) {
         snapImg.src = call.snapshot_path;
         snapImg.style.display = 'block';
         snapImg.onerror = () => { snapImg.style.display = 'none'; };
@@ -190,12 +223,12 @@ PHONE_ALERT_HTML = """<!doctype html>
     function connectWs() {
       if (!armed) return;
       const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const name = devNameInput.value.trim() || 'Mobile Browser Guard';
+      const name = devNameInput.value.trim() || 'Security Mobile Unit';
       localStorage.setItem('sn_web_name', name);
       ws = new WebSocket(`${proto}//${location.host}/ws/device/alerts?device_id=${encodeURIComponent(devId)}&device_name=${encodeURIComponent(name)}&platform=mobile-web`);
       ws.onopen = () => {
         setBadge('Armed & Connected', 'ok');
-        log('Connected to SafeNest backend');
+        log('Connected to SafeNest Dispatch');
         pingTimer = setInterval(() => { if (ws && ws.readyState === 1) ws.send('{"type":"ping"}'); }, 20000);
       };
       ws.onmessage = (e) => {
@@ -207,13 +240,13 @@ PHONE_ALERT_HTML = """<!doctype html>
       ws.onclose = () => {
         clearInterval(pingTimer);
         if (armed) { setBadge('Reconnecting...', 'warn'); setTimeout(connectWs, 3500); }
-        else setBadge('Disarmed', '');
+        else setBadge('Standby', '');
       };
     }
 
     armBtn.onclick = async () => {
       if (!armed) {
-        await ensureAudio();
+        await ensureAudioAndSpeech();
         try { if (navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); document.getElementById('wakeInfo').textContent = 'Screen Wake Lock active — keep tab visible.'; } } catch {}
         armed = true;
         armBtn.textContent = 'Disarm Device';
@@ -226,17 +259,24 @@ PHONE_ALERT_HTML = """<!doctype html>
         clearInterval(pingTimer);
         if (ws) ws.close();
         if (wakeLock) { wakeLock.release().catch(()=>{}); wakeLock = null; }
-        armBtn.textContent = 'Arm Phone & Unlock Ringtone';
+        armBtn.textContent = 'Arm Phone & Enable Voice Alerts';
         armBtn.className = 'btn-primary';
-        setBadge('Disarmed', '');
+        setBadge('Standby', '');
         document.getElementById('wakeInfo').textContent = '';
         log('Disarmed');
       }
     };
     document.getElementById('testBtn').onclick = async () => {
-      await ensureAudio();
-      showCall({ clip_id: 'local_test_' + Date.now(), video_id: 'test_demo', camera_name: 'Laptop Webcam (Local Test)',
-                 stage: 'Stage C', score: 0.94, caption: 'Simulated critical security alert. Tap Answer to hear AI voice briefing.' });
+      await ensureAudioAndSpeech();
+      showCall({
+        clip_id: 'alert_preview_' + Date.now(),
+        video_id: 'live_feed',
+        camera_name: 'Main Entrance Camera',
+        stage: 'Stage C',
+        score: 0.94,
+        snapshot_path: '/api/videos/live_feed/frame',
+        caption: 'Unauthorized masked individual detected near the monitored entrance. Immediate verification required.'
+      });
     };
     document.getElementById('answerBtn').onclick = () => {
       stopRing();

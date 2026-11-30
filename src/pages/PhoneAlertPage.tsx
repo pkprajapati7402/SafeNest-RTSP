@@ -114,12 +114,25 @@ export default function PhoneAlertPage() {
     const speakBriefing = useCallback((call: IncomingCall) => {
         try {
             window.speechSynthesis?.cancel()
-            const pct = Math.round(call.score * 100)
-            const text = `SafeNest security alert on ${call.camera_name}. ${call.stage}, confidence ${pct} percent. ${call.caption}`
-            const utter = new SpeechSynthesisUtterance(text)
-            utter.rate = 1.0
-            utter.pitch = 1.0
-            window.speechSynthesis?.speak(utter)
+            const cleanMsg = String(call.caption || 'Critical security alert detected.')
+                .replace(/\[\d+(?:\.\d+)?s\s*[–-]\s*\d+(?:\.\d+)?s\]\s*/gi, '')
+                .replace(/\(margin=[^)]+\)/gi, '')
+                .replace(/Classification:\s*/gi, '')
+                .replace(/_/g, ' ')
+                .trim()
+            const text = `SafeNest security alert on ${call.camera_name}. ${call.stage} priority. ${cleanMsg}`
+            window.setTimeout(() => {
+                try {
+                    const utter = new SpeechSynthesisUtterance(text)
+                    utter.rate = 0.98
+                    utter.pitch = 1.0
+                    utter.volume = 1.0
+                    const voices = window.speechSynthesis?.getVoices() || []
+                    const eng = voices.find(v => /en/i.test(v.lang))
+                    if (eng) utter.voice = eng
+                    window.speechSynthesis?.speak(utter)
+                } catch { /* ignore */ }
+            }, 150)
         } catch { /* ignore */ }
     }, [])
 
@@ -248,11 +261,19 @@ export default function PhoneAlertPage() {
         localStorage.setItem('safenest_phone_backend', serverUrl)
         localStorage.setItem('safenest_phone_name', deviceName)
 
-        // Unlock Web Audio + TTS on user gesture
+        // Unlock Web Audio + SpeechSynthesis on user gesture
         try {
             const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
             if (!audioCtxRef.current) audioCtxRef.current = new AudioCtx()
             await audioCtxRef.current.resume()
+        } catch { /* ignore */ }
+        try {
+            if (window.speechSynthesis) {
+                window.speechSynthesis.getVoices()
+                const u = new SpeechSynthesisUtterance(' ')
+                u.volume = 0
+                window.speechSynthesis.speak(u)
+            }
         } catch { /* ignore */ }
 
         // Keep screen awake during demo if browser supports Wake Lock
@@ -281,13 +302,23 @@ export default function PhoneAlertPage() {
             await audioCtxRef.current.resume()
         } catch { /* ignore */ }
 
+        try {
+            if (window.speechSynthesis) {
+                window.speechSynthesis.getVoices()
+                const u = new SpeechSynthesisUtterance(' ')
+                u.volume = 0
+                window.speechSynthesis.speak(u)
+            }
+        } catch { /* ignore */ }
+
         startRinging({
-            clip_id: `local_test_${Date.now()}`,
-            video_id: 'test_demo',
-            camera_name: 'Laptop Webcam (Local Test)',
+            clip_id: `alert_preview_${Date.now()}`,
+            video_id: 'live_feed',
+            camera_name: 'Main Entrance Camera',
             stage: 'Stage C',
             score: 0.94,
-            caption: 'Simulated critical security alert. Tap Answer to hear AI voice briefing.',
+            snapshot_path: '/api/videos/live_feed/frame',
+            caption: 'Unauthorized masked individual detected near the monitored entrance. Immediate verification required.',
             timestamp: new Date().toISOString(),
         })
     }
@@ -312,7 +343,7 @@ export default function PhoneAlertPage() {
                 </div>
 
                 <div className="my-6 max-w-md w-full mx-auto space-y-4">
-                    {snapshotUrl && !activeCall.clip_id.startsWith('local_test') && !activeCall.clip_id.startsWith('test_call') && (
+                    {snapshotUrl && (
                         <img
                             src={snapshotUrl}
                             alt="Incident snapshot"
@@ -451,7 +482,7 @@ export default function PhoneAlertPage() {
                         onClick={triggerLocalTest}
                         className="cursor-pointer w-full py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-medium text-xs transition-all"
                     >
-                        Local Test Ring &amp; Voice Briefing
+                        Preview Incoming Call &amp; Voice
                     </button>
 
                     {armed && (

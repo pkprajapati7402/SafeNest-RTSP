@@ -25,6 +25,7 @@ _THREAT_LABELS = {
     "physical_altercation", "assault_detected", "fighting_detected",
     "theft_detected",       "shoplifting_detected",
     "vandalism",            "weapon_detected",   "trespassing",
+    "masked_intruder",      "perimeter_breach",
 }
 _LABEL_TO_INTENT = {
     "physical_altercation":  "assault/fighting",
@@ -35,6 +36,8 @@ _LABEL_TO_INTENT = {
     "vandalism":             "vandalism",
     "weapon_detected":       "assault/fighting",
     "trespassing":           "trespassing",
+    "masked_intruder":       "masked_intrusion",
+    "perimeter_breach":      "trespassing",
 }
 
 def _validate_synthesis(synthesis: dict, events: list) -> dict:

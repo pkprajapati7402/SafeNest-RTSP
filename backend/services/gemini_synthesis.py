@@ -107,13 +107,16 @@ _API_ERROR_CAPTIONS = {"api error", "api error.", "[api error]", "api_error"}
 
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 GEMINI_MODELS = [
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
     "gemini-3.5-flash",
+    "gemini-flash-latest",
+    "gemini-flash-lite-latest",
+    "gemini-2.0-flash",
     "gemini-3.8-flash",
     "gemini-3.7-flash",
     "gemini-3.6-flash",
     "gemini-3.1-flash-lite",
-    "gemini-flash-latest",
-    "gemini-flash-lite-latest",
 ]
 MODEL_ID = GEMINI_MODELS[0]
 
@@ -322,18 +325,40 @@ RISK LEVEL RULES:
 
 
 def _default_synthesis(events: List[Dict], video_name: str) -> Dict:
-    """Fallback when Gemini fails."""
-    labels = set()
+    """Deterministic local synthesis fallback when Gemini API is unavailable/rate-limited."""
+    labels: List[str] = []
+    key_moments: List[Dict[str, str]] = []
+    alerts_count = 0
+    has_critical = False
+
     for e in events:
         lbl = e.get("event", {}).get("label", "") if isinstance(e.get("event"), dict) else ""
-        if lbl:
-            labels.add(lbl)
+        if lbl and lbl not in labels:
+            labels.append(lbl)
+        stage = str(e.get("alert", {}).get("stage", "none") if isinstance(e.get("alert"), dict) else "none")
+        if stage != "none":
+            alerts_count += 1
+        if stage == "C":
+            has_critical = True
+        if stage != "none" or len(key_moments) < 5:
+            cap = str(e.get("caption", "")).strip()
+            t_str = _fmt_time(float(e.get("start", 0) or 0))
+            if cap:
+                key_moments.append({"time": t_str, "description": cap})
+
+    risk_level = "high" if has_critical else ("medium" if alerts_count > 0 else "low")
+    top_captions = " ".join(m["description"] for m in key_moments[:3])
+    summary_text = (
+        f"Automated local forensic synthesis for {video_name}: analyzed {len(events)} active window(s) "
+        f"with {alerts_count} flagged security alert(s) (overall risk: {risk_level}). "
+        + (f"Key observations: {top_captions}" if top_captions else "No anomalies detected.")
+    )
     return {
-        "summary": f"Video '{video_name}' contains {len(events)} detected events.",
-        "intent": list(labels) or ["activity_detected"],
-        "key_moments": [],
-        "risk_level": "medium",
-        "tags": list(labels),
+        "summary": summary_text,
+        "intent": labels or ["activity_detected"],
+        "key_moments": key_moments[:8],
+        "risk_level": risk_level,
+        "tags": labels or ["surveillance"],
     }
 
 
@@ -391,7 +416,13 @@ Keep your answer to 2-4 sentences unless the user asks for detail. Do NOT use ma
 
     answer = _call_gemini(prompt)
     if not answer:
-        return f"Found {len(relevant_events)} relevant clip(s) but couldn't generate a summary. Check the clips below."
+        snippets = []
+        for e in relevant_events[:4]:
+            t_str = _fmt_time(float(e.get("start", 0) or 0))
+            lbl = e.get("event", {}).get("label", "activity") if isinstance(e.get("event"), dict) else "activity"
+            cap = str(e.get("caption", "")).strip()
+            snippets.append(f"[{t_str}] {lbl}: {cap}")
+        return "Local forensic match summary (LLM temporarily busy): " + " | ".join(snippets)
     return answer.strip()
 
 
@@ -508,12 +539,19 @@ async def chat_answer_stream(
                     time.sleep(backoff)
                 else:
                     print(f"Gemini stream error ({type(e).__name__}): {e}")
-                    # Provide an informative fallback answer if streaming completely failed
+                    # Provide an informative local fallback answer if streaming failed
+                    snippets = []
+                    for ev in relevant_events[:4]:
+                        t_str = _fmt_time(float(ev.get("start", 0) or 0))
+                        lbl = ev.get("event", {}).get("label", "activity") if isinstance(ev.get("event"), dict) else "activity"
+                        cap = str(ev.get("caption", "")).strip()
+                        snippets.append(f"[{t_str}] {lbl}: {cap}")
                     fallback_text = (
-                        f"In this video ('{video_name}'), {len(relevant_events)} event(s) were observed. "
+                        f"Observed {len(relevant_events)} relevant event(s) in '{video_name}': "
+                        + (" | ".join(snippets) if snippets else "")
                     )
-                    if video_summary:
-                        fallback_text += f"\n\nVideo Summary: {video_summary}"
+                    if video_summary and not snippets:
+                        fallback_text += f"\n\nSummary: {video_summary}"
                     loop.call_soon_threadsafe(queue.put_nowait, fallback_text)
                     break
         loop.call_soon_threadsafe(queue.put_nowait, None)  # sentinel always sent

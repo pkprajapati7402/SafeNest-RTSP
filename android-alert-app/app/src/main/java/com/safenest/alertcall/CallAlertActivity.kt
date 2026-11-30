@@ -126,8 +126,13 @@ class CallAlertActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun speakAlertBriefing() {
         if (!ttsReady) return
-        val pct = (score * 100).toInt()
-        val speech = "SafeNest security alert on $cameraName. $stage, confidence $pct percent. $caption"
+        val cleanMsg = caption
+            .replace(Regex("""\[\d+(?:\.\d+)?s\s*[–-]\s*\d+(?:\.\d+)?s\]\s*"""), "")
+            .replace(Regex("""\(margin=[^)]+\)"""), "")
+            .replace("Classification:", "")
+            .replace("_", " ")
+            .trim()
+        val speech = "SafeNest security alert on $cameraName. $stage priority. $cleanMsg"
         tts?.speak(speech, TextToSpeech.QUEUE_FLUSH, null, "safenest_alert")
     }
 

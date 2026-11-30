@@ -11,6 +11,7 @@ interface LiveBox {
     conf: number
     track_id: number | null
     high_risk?: boolean
+    masked_intruder?: boolean
 }
 
 interface LiveWebcamModalProps {
@@ -26,7 +27,8 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
     const streamRef = useRef<MediaStream | null>(null)
     const intervalRef = useRef<number | null>(null)
 
-    const [sessionId] = useState(() => `webcam_${Date.now()}`)
+    const [sessionId, setSessionId] = useState(() => `webcam_${Date.now()}`)
+    const sessionIdRef = useRef(sessionId)
     const [cameraName, setCameraName] = useState('Laptop Webcam')
     const [running, setRunning] = useState(false)
     const [stopping, setStopping] = useState(false)
@@ -41,6 +43,8 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
     const [totalEvents, setTotalEvents] = useState(0)
     const [totalAlerts, setTotalAlerts] = useState(0)
     const [windowBusy, setWindowBusy] = useState(false)
+    const [maskedIntruderLive, setMaskedIntruderLive] = useState(false)
+    const [instantAlertBanner, setInstantAlertBanner] = useState<string | null>(null)
 
     const [liveEvents, setLiveEvents] = useState<EventData[]>([])
     const [mobileDevices, setMobileDevices] = useState<MobileDeviceInfo[]>([])
@@ -97,13 +101,15 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
             const y = b.y1 * h
             const bw = (b.x2 - b.x1) * w
             const bh = (b.y2 - b.y1) * h
-            const color = b.high_risk ? '#EF4444' : b.label === 'person' ? '#2563EB' : '#10B981'
+            const isThreat = Boolean(b.high_risk || b.masked_intruder)
+            const color = isThreat ? '#EF4444' : b.label === 'person' ? '#2563EB' : '#10B981'
 
             ctx.strokeStyle = color
-            ctx.lineWidth = 2.5
+            ctx.lineWidth = isThreat ? 3.5 : 2.5
             ctx.strokeRect(x, y, bw, bh)
 
-            const tag = `${b.label}${b.track_id != null ? ` #${b.track_id}` : ''} ${Math.round(b.conf * 100)}%`
+            const displayLabel = b.masked_intruder ? 'MASKED INTRUDER' : b.label
+            const tag = `${displayLabel}${b.track_id != null ? ` #${b.track_id}` : ''} ${Math.round(b.conf * 100)}%`
             ctx.font = 'bold 11px ui-monospace, monospace'
             const tw = ctx.measureText(tag).width + 10
             ctx.fillStyle = color
@@ -139,6 +145,10 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
 
     const startStream = async () => {
         setError('')
+        cleanupMedia()
+        const sid = `webcam_${Date.now()}`
+        sessionIdRef.current = sid
+        setSessionId(sid)
         try {
             const media = await navigator.mediaDevices.getUserMedia({
                 video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' },
@@ -151,7 +161,7 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
             }
 
             const wsProto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-            const url = `${wsProto}//${window.location.host}/ws/webcam/${sessionId}?camera_name=${encodeURIComponent(cameraName)}&conf=${confThreshold}`
+            const url = `${wsProto}//${window.location.host}/ws/webcam/${sid}?camera_name=${encodeURIComponent(cameraName)}&conf=${confThreshold}`
             const ws = new WebSocket(url)
             wsRef.current = ws
 
@@ -187,11 +197,16 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                         setTotalEvents(data.total_events ?? 0)
                         setTotalAlerts(data.total_alerts ?? 0)
                         setWindowBusy(Boolean(data.window_analyzing))
+                        setMaskedIntruderLive(Boolean(data.masked_intruder))
                         drawBoxes(data.boxes || [])
                     } else if (data.type === 'window_event' && data.event) {
                         setLiveEvents(prev => [data.event, ...prev].slice(0, 25))
                         setTotalEvents(data.total_events ?? 0)
                         setTotalAlerts(data.total_alerts ?? 0)
+                        if (data.instant || data.event?.alert?.stage === 'C') {
+                            setInstantAlertBanner(`CRITICAL: ${data.event.event?.label || 'Threat'} detected — Auto-calling phone!`)
+                            setTimeout(() => setInstantAlertBanner(null), 8000)
+                        }
                         refreshStatus()
                     }
                 } catch { /* ignore */ }
@@ -213,20 +228,32 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
         setStopping(true)
         cleanupMedia()
         setRunning(false)
+        const sid = sessionIdRef.current
         try {
-            await api.stopWebcamSession(sessionId, summarize)
+            await api.stopWebcamSession(sid, summarize)
         } catch { /* ignore */ }
         setStopping(false)
-        onSessionDone(totalEvents > 0 ? sessionId : undefined)
+        onSessionDone(totalEvents > 0 ? sid : undefined)
     }
 
     const handleTestCall = async () => {
-        setTestCallMsg('Ringing connected Android device(s)...')
+        setTestCallMsg('Dispatching alert call to connected phone(s)...')
+        const latestAlert = liveEvents.find(e => e.alert?.stage && e.alert.stage !== 'none') || liveEvents[0]
         try {
-            const res = await api.mobileTestCall({ camera_name: cameraName })
+            const res = await api.mobileTestCall({
+                camera_name: cameraName,
+                stage: latestAlert?.alert?.stage && latestAlert.alert.stage !== 'none'
+                    ? `Stage ${latestAlert.alert.stage}`
+                    : 'Stage C',
+                score: latestAlert?.alert?.score || 0.92,
+                caption: latestAlert?.caption
+                    || `Critical security alert: unauthorized masked individual detected on ${cameraName}. Immediate verification required.`,
+                video_id: latestAlert ? sessionIdRef.current : undefined,
+                clip_id: latestAlert?.clip_id,
+            })
             setTestCallMsg(res.message)
         } catch (e) {
-            setTestCallMsg(e instanceof Error ? e.message : 'Test call failed')
+            setTestCallMsg(e instanceof Error ? e.message : 'Call dispatch failed')
         }
     }
 
@@ -279,6 +306,12 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                                     <p className="text-xs text-slate-400 max-w-sm mt-1">
                                         Runs YOLO + ByteTrack locally on every frame and triggers Qwen/alerts only on active motion windows.
                                     </p>
+                                </div>
+                            )}
+                            {(maskedIntruderLive || instantAlertBanner) && (
+                                <div className="absolute top-3 right-3 bg-red-600/95 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-2 shadow-lg animate-pulse">
+                                    <ShieldAlert className="w-4 h-4 shrink-0" />
+                                    <span>{instantAlertBanner || 'MASKED INTRUDER DETECTED — STAGE C'}</span>
                                 </div>
                             )}
                             {windowBusy && (
@@ -420,7 +453,7 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                                 className="cursor-pointer w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-300 text-xs font-semibold rounded-lg transition-all"
                             >
                                 <PhoneCall className="w-3.5 h-3.5" />
-                                <span>Trigger Test Phone Ring</span>
+                                <span>Dispatch Security Call</span>
                             </button>
                             {testCallMsg && <p className="text-[11px] text-slate-600">{testCallMsg}</p>}
                             {callNotification && (

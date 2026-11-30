@@ -64,6 +64,7 @@ EVENT_TAXONOMY: Dict[str, List[str]] = {
         "medical_emergency",
     ],
     "intrusion": [
+        "masked_intruder",
         "trespassing",
         "perimeter_breach",
         "tailgating",
@@ -113,6 +114,7 @@ EVENT_SEVERITY: Dict[str, str] = {
     "person_fallen": "high",
 
     # Intrusion
+    "masked_intruder": "critical",
     "perimeter_breach": "high",
     "trespassing": "medium",
     "tailgating": "medium",
@@ -381,8 +383,17 @@ THREAT_KEYWORDS: Dict[str, Tuple[str, float]] = {
     "watching": ("suspicious", 0.55),
     "stalking": ("suspicious", 0.85),
     "hiding": ("suspicious", 0.65),
-    "masked": ("suspicious", 0.70),
-    "mask": ("suspicious", 0.55),
+    "masked": ("disguise", 0.90),
+    "mask": ("disguise", 0.85),
+    "ski mask": ("disguise", 1.00),
+    "balaclava": ("disguise", 1.00),
+    "face mask": ("disguise", 0.90),
+    "face covering": ("disguise", 0.90),
+    "bandana": ("disguise", 0.85),
+    "disguise": ("disguise", 0.90),
+    "disguised": ("disguise", 0.95),
+    "concealed face": ("disguise", 0.95),
+    "covered face": ("disguise", 0.95),
     "hooded": ("suspicious", 0.60),
     "hood": ("suspicious", 0.45),
     "gloves": ("suspicious", 0.45),
@@ -807,6 +818,14 @@ def label_from_signals(
 
     # ── Intrusion ────────────────────────────────────────────────────────────
     intrusion_strength = threat_by_cat.get("intrusion", 0.0)
+    disguise_strength = threat_by_cat.get("disguise", 0.0)
+
+    if disguise_strength > 0.0:
+        _add_hypothesis(
+            acc,
+            "masked_intruder",
+            0.78 + min(disguise_strength, 1.5) * 0.14,
+        )
 
     if after_hours_flag and people_count >= 1:
         _add_hypothesis(
@@ -1065,7 +1084,7 @@ def compute_alert_score(
     threat_weight_sum = 0.0
     for t in caption_threats:
         threat_weight_sum += float(t.get("weight", 0.0) or 0.0)
-        if str(t.get("category", "")) in ("weapon", "fire", "medical", "violence") and float(t.get("weight", 0.0) or 0.0) >= 0.75:
+        if str(t.get("category", "")) in ("weapon", "fire", "medical", "violence", "disguise") and float(t.get("weight", 0.0) or 0.0) >= 0.75:
             threat_gate = True
 
     stage_a = (
@@ -1103,6 +1122,17 @@ def compute_alert_score(
 
     score = base_score * sev_mult + caption_boost
     score = round(min(max(score, 0.0), 1.0), 3)
+
+    # Disguised / masked intruder is an immediate critical Stage-C trigger
+    has_masked_intruder = any(
+        str(ev.get("label", "")) == "masked_intruder" and float(ev.get("confidence", 0.0) or 0.0) >= 0.70
+        for ev in events_list
+    ) or any(
+        str(t.get("category", "")) == "disguise" and float(t.get("weight", 0.0) or 0.0) >= 0.80
+        for t in caption_threats
+    )
+    if has_masked_intruder:
+        score = max(score, 0.88)
 
     if score >= ALERT_C_THRESHOLD:
         stage = "C"

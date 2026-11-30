@@ -70,12 +70,12 @@ class MainActivity : AppCompatActivity() {
 
         btnLocalTest.setOnClickListener {
             val testIntent = Intent(this, CallAlertActivity::class.java).apply {
-                putExtra("clip_id", "local_test_${System.currentTimeMillis()}")
-                putExtra("video_id", "test_demo")
-                putExtra("camera_name", "Laptop Webcam (Local Test)")
+                putExtra("clip_id", "alert_preview_${System.currentTimeMillis()}")
+                putExtra("video_id", "live_feed")
+                putExtra("camera_name", "Main Entrance Camera")
                 putExtra("stage", "Stage C")
                 putExtra("score", 0.94)
-                putExtra("caption", "Test alert: Suspicious physical altercation detected near laptop camera.")
+                putExtra("caption", "Unauthorized masked individual detected near the monitored entrance. Immediate verification required.")
             }
             startActivity(testIntent)
         }

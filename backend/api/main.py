@@ -82,10 +82,12 @@ class TelegramDispatchRequest(BaseModel):
 
 
 class MobileTestCallRequest(BaseModel):
-    camera_name: Optional[str] = "Laptop Webcam (Live Demo)"
+    camera_name: Optional[str] = "Main Entrance Camera"
     stage: Optional[str] = "Stage C"
     score: Optional[float] = 0.92
-    caption: Optional[str] = "Simulated critical security alert for mobile call verification."
+    caption: Optional[str] = "Critical security alert: unauthorized masked individual detected at the monitored entrance. Immediate verification required."
+    video_id: Optional[str] = None
+    clip_id: Optional[str] = None
 
 
 class MobileAlertResponseRequest(BaseModel):
@@ -430,6 +432,7 @@ def _process_video_direct(video_id: str, video_name: str, file_path: str):
 
     events = []
     t_gpu_start = time.time()
+    dispatched_immediate = False
 
     for idx, sc in enumerate(all_subclips):
         _jobs[video_id]["progress"] = 40 + int(((idx + 1) / len(all_subclips)) * 40)
@@ -479,6 +482,15 @@ def _process_video_direct(video_id: str, video_name: str, file_path: str):
         )
         events.append(ev)
 
+        # Instant call dispatch during video processing if Stage C / masked intruder detected
+        if not dispatched_immediate and (
+            str(ev.get("alert", {}).get("stage", "")).upper() in ("C", "STAGE C", "STAGE-C")
+            or float(ev.get("alert", {}).get("score", 0.0) or 0.0) >= 0.72
+            or ev.get("event", {}).get("label") in ("masked_intruder", "weapon_detected", "physical_altercation")
+        ):
+            dispatched_immediate = True
+            _auto_dispatch_severe_alerts(video_id, video_name, [ev])
+
     gpu_time_s = time.time() - t_gpu_start
     total_time_s = time.time() - t_start
 
@@ -506,7 +518,8 @@ def _process_video_direct(video_id: str, video_name: str, file_path: str):
     _cleanup(file_path)
     _jobs[video_id] = {"status": "done", "progress": 100, "error": None}
     print(f"[direct] Video '{video_name}' complete in {total_time_s:.1f}s")
-    _auto_dispatch_severe_alerts(video_id, video_name, alerts)
+    if not dispatched_immediate:
+        _auto_dispatch_severe_alerts(video_id, video_name, alerts)
 
 
 def _process_video_background(video_id: str, video_name: str, file_path: str):
@@ -1160,6 +1173,18 @@ def stop_webcam_session(session_id: str, summarize: bool = Query(False)):
 
 # ─── Free Mobile Call-Alert Dispatch (WebSocket + REST) ───────────────────────
 
+@app.get("/", response_class=HTMLResponse)
+def root_phone_alert_page():
+    """Opening the backend/tunnel root URL directly on a phone launches the Call-Alert receiver."""
+    from services.phone_alert_html import PHONE_ALERT_HTML
+    return HTMLResponse(content=PHONE_ALERT_HTML)
+
+
+@app.get("/favicon.ico")
+def favicon_empty():
+    return Response(status_code=204)
+
+
 @app.get("/phone-alert", response_class=HTMLResponse)
 def mobile_phone_alert_page():
     """Zero-install mobile browser Call-Alert receiver page (works directly over Colab tunnel)."""
@@ -1248,14 +1273,17 @@ def get_mobile_devices():
 @app.post("/api/integrations/mobile/test-call")
 def trigger_mobile_test_call(req: MobileTestCallRequest):
     from services.mobile_dispatch import mobile_hub
-    clip_id = f"test_call_{int(time.time())}"
+    clip_id = req.clip_id or f"alert_call_{int(time.time())}"
+    vid = req.video_id or "live_feed"
+    snap = f"/api/events/{req.clip_id}/frame" if req.clip_id else f"/api/videos/{vid}/frame"
     return mobile_hub.trigger_incoming_call(
         clip_id=clip_id,
-        video_id="test_demo",
-        video_name=req.camera_name or "Laptop Webcam (Live Demo)",
+        video_id=vid,
+        video_name=req.camera_name or "Main Entrance Camera",
         stage=req.stage or "Stage C",
         score=req.score or 0.92,
-        caption=req.caption or "Simulated critical alert to verify incoming call ring and TTS.",
+        caption=req.caption or "Critical security alert: unauthorized masked individual detected on monitored feed. Immediate verification required.",
+        snapshot_path=snap,
         force=True,
     )
 

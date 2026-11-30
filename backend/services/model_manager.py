@@ -33,6 +33,7 @@ YOLO_CANDIDATES = [
 YOLO_CANDIDATES = [m for m in YOLO_CANDIDATES if m]
 
 YOLO_CONF = float(os.environ.get("YOLO_CONF", "0.25"))
+MASK_CLIP_MARGIN = float(os.environ.get("MASK_CLIP_MARGIN", "0.022"))
 QWEN_MODEL_ID = os.environ.get("QWEN_MODEL_ID", "Qwen/Qwen2.5-VL-3B-Instruct")
 ENABLE_QWEN_ENV = os.environ.get("ENABLE_QWEN", "auto").strip().lower()
 
@@ -45,13 +46,23 @@ VEHICLE_CLASSES = {"car", "truck", "bus", "motorcycle", "bicycle", "forklift"}
 
 # Zero-shot CLIP threat prompts (encoded once on first use, ~1ms per window thereafter)
 CLIP_THREAT_PROMPTS: Dict[str, str] = {
+    "masked_intruder": "security camera footage of a masked intruder wearing a ski mask, balaclava, or face mask covering their face",
     "violence":   "security camera footage of two people fighting, punching, or physically attacking",
     "stealing":   "security camera footage of a person stealing or concealing an item from a table or shelf",
     "fallen":     "security camera footage of a person fallen unconscious or lying on the floor",
     "weapon":     "security camera footage of a person holding a knife, gun, or dangerous weapon",
     "fire_smoke": "security camera footage showing fire, flames, or heavy smoke",
-    "normal":     "security camera footage of people walking or sitting calmly and normally",
+    "normal":     "security camera footage of an unmasked person walking or sitting calmly and normally",
 }
+
+MASK_POSITIVE_PROMPTS: List[str] = [
+    "a close-up of a person wearing a ski mask, balaclava, face mask, or bandana covering their nose and mouth",
+    "a disguised intruder wearing a mask or hood hiding their face",
+]
+MASK_NEGATIVE_PROMPTS: List[str] = [
+    "a close-up of a person with an uncovered bare face showing their nose, mouth, and chin",
+    "a normal unmasked person, possibly wearing eyeglasses, looking at a webcam",
+]
 
 
 class ModelManager:
@@ -73,6 +84,8 @@ class ModelManager:
         self._qwen_reason: str = ""
 
         self._clip_prompt_vecs: Optional[Dict[str, List[float]]] = None
+        self._mask_pos_vecs: Optional[List[List[float]]] = None
+        self._mask_neg_vecs: Optional[List[List[float]]] = None
         self._device: Optional[str] = None
         self._vram_gb: float = 0.0
 
@@ -167,22 +180,36 @@ class ModelManager:
         """
         yolo = self.get_live_yolo()
         info = self.get_device_info()
-        use_half = info["device"] == "cuda"
+        use_cuda = info["device"] == "cuda"
         h, w = frame_bgr.shape[:2]
 
         with self._live_yolo_lock:
+            ctx = None
+            if use_cuda:
+                import torch
+                ctx = torch.amp.autocast("cuda", dtype=torch.float16)
             try:
-                results = yolo.track(
-                    source=frame_bgr,
-                    conf=conf,
-                    iou=0.5,
-                    tracker="bytetrack.yaml",
-                    persist=True,
-                    half=use_half,
-                    verbose=False,
-                )
+                if ctx is not None:
+                    with ctx:
+                        results = yolo.track(
+                            source=frame_bgr,
+                            conf=conf,
+                            iou=0.5,
+                            tracker="bytetrack.yaml",
+                            persist=True,
+                            verbose=False,
+                        )
+                else:
+                    results = yolo.track(
+                        source=frame_bgr,
+                        conf=conf,
+                        iou=0.5,
+                        tracker="bytetrack.yaml",
+                        persist=True,
+                        verbose=False,
+                    )
             except Exception:
-                results = yolo(frame_bgr, conf=conf, half=use_half, verbose=False)
+                results = yolo(frame_bgr, conf=conf, verbose=False)
 
         boxes_out: List[Dict[str, Any]] = []
         people_boxes_px: List[List[float]] = []
@@ -223,6 +250,7 @@ class ModelManager:
         contact_score = max_pairwise_iou(people_boxes_px) if len(people_boxes_px) >= 2 else 0.0
         return {
             "boxes": boxes_out,
+            "people_boxes_px": people_boxes_px,
             "people_count": people_count,
             "vehicle_count": vehicle_count,
             "objects": objects_seen,
@@ -249,7 +277,7 @@ class ModelManager:
 
         yolo = self.get_yolo()
         info = self.get_device_info()
-        use_half = info["device"] == "cuda"
+        use_cuda = info["device"] == "cuda"
         bgr_only = [f for _, f in timestamped_frames]
 
         with self._yolo_lock:
@@ -259,28 +287,40 @@ class ModelManager:
             except Exception:
                 pass
             try:
-                results = yolo.track(
-                    source=bgr_only,
-                    conf=conf,
-                    iou=0.5,
-                    tracker="bytetrack.yaml",
-                    persist=persist,
-                    half=use_half,
-                    verbose=False,
-                )
+                if use_cuda:
+                    import torch
+                    with torch.amp.autocast("cuda", dtype=torch.float16):
+                        results = yolo.track(
+                            source=bgr_only,
+                            conf=conf,
+                            iou=0.5,
+                            tracker="bytetrack.yaml",
+                            persist=persist,
+                            verbose=False,
+                        )
+                else:
+                    results = yolo.track(
+                        source=bgr_only,
+                        conf=conf,
+                        iou=0.5,
+                        tracker="bytetrack.yaml",
+                        persist=persist,
+                        verbose=False,
+                    )
             except Exception as e:
                 print(f"[ModelManager] Tracking fallback ({e})")
-                results = yolo(bgr_only, conf=conf, half=use_half, verbose=False)
+                results = yolo(bgr_only, conf=conf, verbose=False)
 
         people_max = 0
         vehicle_max = 0
         contact_score = 0.0
         person_tracks: Dict[int, List[Tuple[float, List[float]]]] = {}
+        person_crops_bgr: List[Any] = []
         objects_seen: Dict[str, int] = {}
         first_det_ms: Optional[float] = None
         last_det_ms: Optional[float] = None
 
-        for (ts, _), res in zip(timestamped_frames, results):
+        for (ts, frame_bgr), res in zip(timestamped_frames, results):
             if res.boxes is None or len(res.boxes) == 0:
                 continue
             person_boxes_frame: List[List[float]] = []
@@ -294,6 +334,10 @@ class ModelManager:
                 if cname == "person":
                     np_ += 1
                     person_boxes_frame.append(xyxy)
+                    if len(person_crops_bgr) < 6:
+                        crop = self._extract_head_crop(frame_bgr, xyxy)
+                        if crop is not None:
+                            person_crops_bgr.append(crop)
                     if first_det_ms is None:
                         first_det_ms = ts * 1000.0
                     last_det_ms = ts * 1000.0
@@ -344,10 +388,91 @@ class ModelManager:
             "objects_seen": objects_seen,
             "track_summaries": track_summaries,
             "track_trajectories": track_trajectories,
+            "person_crops_bgr": person_crops_bgr,
             "max_dwell": max_dwell,
             "first_detection_ms": round(first_det_ms, 1) if first_det_ms is not None else None,
             "last_detection_ms": round(last_det_ms, 1) if last_det_ms is not None else None,
         }
+
+    def _extract_head_crop(self, frame_bgr: Any, xyxy: List[float]) -> Optional[Any]:
+        """Crop the upper 55% of a person box (head/face/mask region) with a slight margin."""
+        if frame_bgr is None:
+            return None
+        h, w = frame_bgr.shape[:2]
+        x1, y1, x2, y2 = xyxy
+        bw = max(1.0, x2 - x1)
+        bh = max(1.0, y2 - y1)
+        cx1 = max(0, int(x1 - bw * 0.08))
+        cx2 = min(w, int(x2 + bw * 0.08))
+        cy1 = max(0, int(y1 - bh * 0.05))
+        cy2 = min(h, int(y1 + bh * 0.58))
+        if cx2 - cx1 < 24 or cy2 - cy1 < 24:
+            return None
+        return frame_bgr[cy1:cy2, cx1:cx2]
+
+    def check_masked_intruder_clip(
+        self,
+        frame_bgr: Any = None,
+        person_boxes_px: Optional[List[List[float]]] = None,
+        person_crops_bgr: Optional[List[Any]] = None,
+    ) -> Dict[str, Any]:
+        """
+        Zero-shot CLIP face/upper-body classifier for masked / disguised intruders.
+        Compares positive mask prompts vs negative bare-face prompts on person head crops.
+        """
+        import cv2
+        import numpy as np
+        from PIL import Image
+        from services.clip_search import encode_images, encode_text
+
+        crops: List[Any] = list(person_crops_bgr or [])
+        if not crops and frame_bgr is not None:
+            if person_boxes_px:
+                for b in person_boxes_px[:4]:
+                    c = self._extract_head_crop(frame_bgr, b)
+                    if c is not None:
+                        crops.append(c)
+            if not crops:
+                return {"detected": False, "margin": 0.0, "pos_score": 0.0, "neg_score": 0.0}
+
+        if not crops:
+            return {"detected": False, "margin": 0.0, "pos_score": 0.0, "neg_score": 0.0}
+
+        try:
+            if self._mask_pos_vecs is None or self._mask_neg_vecs is None:
+                with self._init_lock:
+                    if self._mask_pos_vecs is None:
+                        self._mask_pos_vecs = [encode_text(p) for p in MASK_POSITIVE_PROMPTS]
+                        self._mask_neg_vecs = [encode_text(p) for p in MASK_NEGATIVE_PROMPTS]
+
+            pil_crops = [
+                Image.fromarray(cv2.cvtColor(c, cv2.COLOR_BGR2RGB))
+                for c in crops[:4]
+            ]
+            # Evaluate each crop individually so 1 masked intruder among multiple people triggers immediately
+            best_margin = -1.0
+            best_pos = 0.0
+            best_neg = 0.0
+            for p_img in pil_crops:
+                vec = np.asarray(encode_images([p_img]), dtype=np.float32)
+                pos = max(float(np.dot(vec, np.asarray(tv, dtype=np.float32))) for tv in self._mask_pos_vecs)
+                neg = max(float(np.dot(vec, np.asarray(tv, dtype=np.float32))) for tv in self._mask_neg_vecs)
+                margin = pos - neg
+                if margin > best_margin:
+                    best_margin = margin
+                    best_pos = pos
+                    best_neg = neg
+
+            detected = best_margin >= MASK_CLIP_MARGIN and best_pos >= 0.21
+            return {
+                "detected": bool(detected),
+                "margin": round(best_margin, 4),
+                "pos_score": round(best_pos, 4),
+                "neg_score": round(best_neg, 4),
+            }
+        except Exception as e:
+            print(f"[ModelManager] Masked-intruder CLIP check skipped: {e}")
+            return {"detected": False, "margin": 0.0, "pos_score": 0.0, "neg_score": 0.0}
 
     # ─── CLIP Zero-Shot Threat Scoring ────────────────────────────────────────
 
@@ -478,12 +603,14 @@ class ModelManager:
         prompt_text = (
             f"You are a forensic CCTV analyst reviewing {len(keyframes_pil)} sequential frames.\n"
             "Output ONLY raw JSON with no markdown.\n"
-            "Describe what people are doing, focusing on hands, posture, physical contact, fallen persons, "
-            "or objects picked up from tables/shelves.\n"
+            "Describe what people are doing, focusing on faces (masked/disguised or bare), hands, posture, "
+            "physical contact, fallen persons, or objects picked up from tables/shelves.\n"
+            "Set is_masked_intruder=true if ANY person is wearing a ski mask, balaclava, bandana, cloth mask, "
+            "or disguise covering their nose/mouth/face.\n"
             "Set is_stealing=true ONLY if an item is concealed or taken from a table/shelf/counter.\n"
             "Set is_fighting=true if anyone strikes, punches, kicks, or grapples another person.\n"
             "Set is_erratic=true if movement is sudden, panicked, or aggressive.\n"
-            'Format: {"description": "...", "is_fighting": false, "is_stealing": false, "is_erratic": false}'
+            'Format: {"description": "...", "is_masked_intruder": false, "is_fighting": false, "is_stealing": false, "is_erratic": false}'
         )
 
         messages = [{
@@ -535,6 +662,7 @@ class ModelManager:
                 parsed = json.loads(_clean_json_string(raw))
                 return {
                     "description": str(parsed.get("description", "")).strip(),
+                    "is_masked_intruder": bool(parsed.get("is_masked_intruder", False)),
                     "is_fighting": bool(parsed.get("is_fighting", False)),
                     "is_stealing": bool(parsed.get("is_stealing", False)),
                     "is_erratic": bool(parsed.get("is_erratic", False)),

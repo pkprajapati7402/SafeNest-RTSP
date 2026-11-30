@@ -66,9 +66,15 @@ class WebcamSession:
         self._buffer: List[Tuple[float, np.ndarray, float]] = []
         self._buf_lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"cam-{session_id[:8]}")
+        self._fast_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"fast-{session_id[:8]}")
         self._window_busy = False
+        self._fast_check_busy = False
+        self._last_fast_check_t = 0.0
+        self._last_instant_alert_t = 0.0
+        self._mask_streak = 0
+        self._live_masked_flag = False
         self._latest_track_state: Dict[str, Any] = {
-            "boxes": [], "people_count": 0, "vehicle_count": 0, "objects": {}, "contact_score": 0.0
+            "boxes": [], "people_boxes_px": [], "people_count": 0, "vehicle_count": 0, "objects": {}, "contact_score": 0.0
         }
 
         init_db()
@@ -138,6 +144,32 @@ class WebcamSession:
         # Fast live YOLO + ByteTrack overlay
         det = model_manager.track_live_frame(frame_bgr, conf=yolo_conf)
         self._latest_track_state = det
+        people_boxes_px = det.pop("people_boxes_px", [])
+
+        # Fast non-blocking masked-intruder / weapon watchdog (~every 0.9s when people/weapons seen)
+        now_t = time.time()
+        has_weapon = any(k in ("knife", "scissors") for k in det.get("objects", {}))
+        if (
+            not self.stopped
+            and not self._fast_check_busy
+            and (has_weapon or (det["people_count"] >= 1 and (now_t - self._last_fast_check_t >= 0.9)))
+        ):
+            self._fast_check_busy = True
+            self._last_fast_check_t = now_t
+            self._fast_executor.submit(
+                self._run_fast_intruder_check,
+                frame_bgr.copy(),
+                people_boxes_px,
+                dict(det.get("objects", {})),
+                elapsed,
+                motion_score,
+            )
+
+        if self._live_masked_flag:
+            for b in det.get("boxes", []):
+                if b.get("label") == "person":
+                    b["masked_intruder"] = True
+                    b["high_risk"] = True
 
         should_flush = False
         window_slice: List[Tuple[float, np.ndarray, float]] = []
@@ -180,10 +212,166 @@ class WebcamSession:
             "elapsed_s": round(elapsed, 1),
             "motion": round(motion_score, 4),
             **det,
+            "masked_intruder": self._live_masked_flag,
             "total_events": self.total_events,
             "total_alerts": self.total_alerts,
             "window_analyzing": self._window_busy,
         }
+
+    def _run_fast_intruder_check(
+        self,
+        frame_bgr: np.ndarray,
+        people_boxes_px: List[List[float]],
+        objects_seen: Dict[str, int],
+        elapsed: float,
+        motion_score: float,
+    ) -> None:
+        """
+        Instant ~30ms-150ms detector for masked intruders and weapons on live frames.
+        Immediately emits a Stage C event and triggers the mobile alert call without waiting 6s.
+        """
+        try:
+            weapon_found = any(k in ("knife", "scissors") for k in objects_seen)
+            mask_res = {"detected": False, "margin": 0.0, "pos_score": 0.0, "neg_score": 0.0}
+            if people_boxes_px:
+                mask_res = model_manager.check_masked_intruder_clip(
+                    frame_bgr=frame_bgr,
+                    person_boxes_px=people_boxes_px,
+                )
+
+            if mask_res.get("detected"):
+                self._mask_streak += 1
+            else:
+                self._mask_streak = 0
+                self._live_masked_flag = False
+
+            # Trigger instantly if:
+            # - weapon detected, OR
+            # - strong single-frame mask margin (>= 0.032), OR
+            # - 2 consecutive mask checks (~1.8s)
+            mask_confirmed = bool(
+                mask_res.get("detected")
+                and (mask_res.get("margin", 0.0) >= 0.032 or self._mask_streak >= 2)
+            )
+            if mask_confirmed:
+                self._live_masked_flag = True
+
+            if not (weapon_found or mask_confirmed):
+                return
+
+            now_t = time.time()
+            # Throttle instant event DB writes/calls to once every 10s (mobile_hub also enforces 45s call cooldown)
+            if now_t - self._last_instant_alert_t < 10.0:
+                return
+            self._last_instant_alert_t = now_t
+
+            label = "weapon_detected" if weapon_found else "masked_intruder"
+            score = 0.92 if weapon_found else min(0.95, round(0.86 + max(0.0, mask_res.get("margin", 0.0)), 2))
+            caption = (
+                f"Critical alert: high-risk weapon ({', '.join(objects_seen.keys())}) detected on {self.camera_name}. Immediate action required."
+                if weapon_found
+                else f"Critical alert: masked or disguised intruder detected on {self.camera_name}. Immediate verification required."
+            )
+
+            w_idx = self.window_index
+            self.window_index += 1
+            clip_id = f"{self.session_id}_w{w_idx:04d}"
+
+            try:
+                cv2.imwrite(str(FRAMES_DIR / f"{clip_id}.jpg"), frame_bgr)
+                cv2.imwrite(str(FRAMES_DIR / f"{self.session_id}.jpg"), frame_bgr)
+            except Exception:
+                pass
+
+            from PIL import Image
+            from services.clip_search import encode_images
+            clip_vec = [0.0] * 768
+            try:
+                pil_img = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+                clip_vec = encode_images([pil_img])
+            except Exception:
+                pass
+
+            event = {
+                "clip_id": clip_id,
+                "video_source": self.camera_name,
+                "chunk_index": 0,
+                "window_index": w_idx,
+                "time": {
+                    "start_ms": round(elapsed * 1000.0, 1),
+                    "end_ms": round((elapsed + 1.0) * 1000.0, 1),
+                    "duration_ms": 1000.0,
+                    "first_detection_ms": round(elapsed * 1000.0, 1),
+                    "last_detection_ms": round(elapsed * 1000.0, 1),
+                },
+                "start": round(elapsed, 2),
+                "end": round(elapsed + 1.0, 2),
+                "duration": 1.0,
+                "quality_score": 0.9,
+                "detections": {
+                    "people_count": max(1, len(people_boxes_px)),
+                    "vehicle_count": 0,
+                    "peak_motion": round(motion_score, 4),
+                    "mean_motion": round(motion_score, 4),
+                    "contact_score": 0.0,
+                    "objects": objects_seen if objects_seen else None,
+                },
+                "tracks": [],
+                "track_count": len(people_boxes_px),
+                "event": {"label": label, "confidence": score},
+                "hypotheses": [{"label": label, "confidence": score, "severity": "critical"}],
+                "events_detected": [{"label": label, "confidence": score, "severity": "critical"}],
+                "evidence": {
+                    "motion": round(motion_score, 3),
+                    "people_count": float(max(1, len(people_boxes_px))),
+                    "mask_check": mask_res,
+                    "vlm_source": "instant-clip-watchdog",
+                },
+                "caption": caption,
+                "tags": [label, "instant_alert", "stage_c"],
+                "alert": {"score": score, "stage": "C", "reason": f"Instant Trigger: {label}"},
+                "_clip_embedding": clip_vec,
+                "_track_trajectories": [],
+                "processed_at": datetime.utcnow().isoformat() + "Z",
+                "processing_gpu": model_manager.get_device_info()["gpu_name"],
+            }
+
+            insert_events(self.session_id, [event])
+            try:
+                from services.vectordb import ensure_collection, ingest_events
+                ensure_collection()
+                ingest_events([event])
+            except Exception:
+                pass
+
+            self.total_events += 1
+            self.total_alerts += 1
+            update_video_stats(
+                video_id=self.session_id,
+                duration_s=round(elapsed, 1),
+                total_events=self.total_events,
+                total_alerts=self.total_alerts,
+            )
+
+            clean_event = {k: v for k, v in event.items() if not k.startswith("_")}
+            if self.loop.is_running():
+                asyncio.run_coroutine_threadsafe(
+                    self.send_json_cb({
+                        "type": "window_event",
+                        "instant": True,
+                        "event": clean_event,
+                        "total_events": self.total_events,
+                        "total_alerts": self.total_alerts,
+                    }),
+                    self.loop,
+                )
+
+            if self.on_severe_alert_cb:
+                self.on_severe_alert_cb(self.session_id, self.camera_name, [clean_event])
+        except Exception as e:
+            print(f"[LiveWebcam] Fast intruder watchdog error: {e}")
+        finally:
+            self._fast_check_busy = False
 
     def _run_window_worker(self, window_slice: List[Tuple[float, np.ndarray, float]], yolo_conf: float) -> None:
         try:
@@ -300,6 +488,7 @@ class WebcamSession:
             total_alerts=self.total_alerts,
         )
         self._executor.shutdown(wait=False)
+        self._fast_executor.shutdown(wait=False)
         return {
             "session_id": self.session_id,
             "camera_name": self.camera_name,
