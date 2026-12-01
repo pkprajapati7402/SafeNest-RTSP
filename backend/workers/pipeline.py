@@ -69,6 +69,11 @@ EVENT_TAXONOMY: Dict[str, List[str]] = {
         "perimeter_breach",
         "tailgating",
     ],
+    "child_safety": [
+        "danger_zone_breach",
+        "child_climbing_hazard",
+        "sharp_object_hazard",
+    ],
     "suspicious": [
         "loitering",
         "erratic_movement",
@@ -118,6 +123,11 @@ EVENT_SEVERITY: Dict[str, str] = {
     "perimeter_breach": "high",
     "trespassing": "medium",
     "tailgating": "medium",
+
+    # Child Safety Hazards
+    "danger_zone_breach": "critical",
+    "child_climbing_hazard": "high",
+    "sharp_object_hazard": "critical",
 
     # Suspicious
     "abandoned_object": "high",
@@ -478,6 +488,25 @@ THREAT_KEYWORDS: Dict[str, Tuple[str, float]] = {
     "unclaimed": ("abandonment", 0.80),
     "dumped": ("abandonment", 0.70),
     "discarded": ("abandonment", 0.60),
+
+    # child_safety hazards (SafeNest household monitoring)
+    "climbing": ("child_hazard", 0.90),
+    "climbing onto": ("child_hazard", 0.95),
+    "climbs": ("child_hazard", 0.88),
+    "railing": ("child_hazard", 0.85),
+    "balcony": ("child_hazard", 0.85),
+    "window ledge": ("child_hazard", 0.95),
+    "open window": ("child_hazard", 0.85),
+    "stove": ("child_hazard", 0.85),
+    "burner": ("child_hazard", 0.85),
+    "boiling": ("child_hazard", 0.80),
+    "staircase": ("child_hazard", 0.70),
+    "danger zone": ("child_hazard", 0.95),
+    "restricted zone": ("child_hazard", 0.90),
+    "child alone": ("child_hazard", 0.85),
+    "unattended child": ("child_hazard", 0.95),
+    "scissors": ("sharp_object", 0.90),
+    "sharp object": ("sharp_object", 0.95),
 }
 
 
@@ -991,6 +1020,28 @@ def label_from_signals(
                 0.52 + min(vandal_strength, 2.0) * 0.16,
             )
 
+    # ── Child Safety Hazards ─────────────────────────────────────────────────
+    child_hazard_strength = threat_by_cat.get("child_hazard", 0.0)
+    sharp_strength = threat_by_cat.get("sharp_object", 0.0)
+    weapon_strength = threat_by_cat.get("weapon", 0.0)
+
+    if child_hazard_strength > 0.0:
+        _add_hypothesis(
+            acc,
+            "child_climbing_hazard",
+            0.70 + min(child_hazard_strength, 2.0) * 0.14,
+        )
+        tags.append("child_safety")
+
+    if sharp_strength > 0.0 or weapon_strength > 0.0:
+        combined_sharp = max(sharp_strength, weapon_strength)
+        _add_hypothesis(
+            acc,
+            "sharp_object_hazard",
+            0.72 + min(combined_sharp, 2.0) * 0.14,
+        )
+        tags.append("sharp_object_hazard")
+
     # ── Contextual / legacy labels ───────────────────────────────────────────
     if after_hours_flag and (people_count >= 1 or vehicle_count >= 1):
         _add_hypothesis(acc, "after_hours_activity", 0.50 + 0.10 * people_n + 0.10 * vehicle_n)
@@ -1123,12 +1174,14 @@ def compute_alert_score(
     score = base_score * sev_mult + caption_boost
     score = round(min(max(score, 0.0), 1.0), 3)
 
-    # Disguised / masked intruder is an immediate critical Stage-C trigger
+    # Disguised / masked intruder or critical child hazard is an immediate critical Stage-C trigger
     has_masked_intruder = any(
-        str(ev.get("label", "")) == "masked_intruder" and float(ev.get("confidence", 0.0) or 0.0) >= 0.70
+        str(ev.get("label", "")) in ("masked_intruder", "danger_zone_breach", "sharp_object_hazard", "child_climbing_hazard")
+        and float(ev.get("confidence", 0.0) or 0.0) >= 0.70
         for ev in events_list
     ) or any(
-        str(t.get("category", "")) == "disguise" and float(t.get("weight", 0.0) or 0.0) >= 0.80
+        str(t.get("category", "")) in ("disguise", "child_hazard", "sharp_object")
+        and float(t.get("weight", 0.0) or 0.0) >= 0.80
         for t in caption_threats
     )
     if has_masked_intruder:

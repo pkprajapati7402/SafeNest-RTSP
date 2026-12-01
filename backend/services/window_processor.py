@@ -135,6 +135,7 @@ def process_window_frames(
     # ── Tier 1: Local Qwen2.5-VL (gated) ──────────────────────────────────────
     vlm_flags = {
         "is_masked_intruder": False,
+        "is_climbing_hazard": False,
         "is_fighting": False,
         "is_stealing": False,
         "is_erratic": False,
@@ -159,6 +160,7 @@ def process_window_frames(
         if qwen_res and qwen_res.get("description"):
             caption_text = qwen_res["description"]
             vlm_flags["is_masked_intruder"] = qwen_res.get("is_masked_intruder", False)
+            vlm_flags["is_climbing_hazard"] = qwen_res.get("is_climbing_hazard", False)
             vlm_flags["is_fighting"] = qwen_res.get("is_fighting", False)
             vlm_flags["is_stealing"] = qwen_res.get("is_stealing", False)
             vlm_flags["is_erratic"] = qwen_res.get("is_erratic", False)
@@ -215,12 +217,14 @@ def process_window_frames(
 
     if masked_confirmed and not any(h["label"] == "masked_intruder" for h in hypotheses):
         hypotheses.insert(0, {"label": "masked_intruder", "confidence": 0.92, "severity": "critical"})
+    if vlm_flags["is_climbing_hazard"] and not any(h["label"] == "child_climbing_hazard" for h in hypotheses):
+        hypotheses.insert(0, {"label": "child_climbing_hazard", "confidence": 0.88, "severity": "high"})
     if vlm_flags["is_fighting"] and not any(h["label"] == "physical_altercation" for h in hypotheses):
         hypotheses.insert(0, {"label": "physical_altercation", "confidence": 0.85, "severity": "high"})
     if vlm_flags["is_stealing"] and not any(h["label"] == "theft_detected" for h in hypotheses):
         hypotheses.insert(0, {"label": "theft_detected", "confidence": 0.85, "severity": "high"})
-    if any(k in ("knife", "scissors") for k in objects_seen) and not any(h["label"] == "weapon_detected" for h in hypotheses):
-        hypotheses.insert(0, {"label": "weapon_detected", "confidence": 0.88, "severity": "critical"})
+    if any(k in ("knife", "scissors") for k in objects_seen) and not any(h["label"] == "sharp_object_hazard" for h in hypotheses):
+        hypotheses.insert(0, {"label": "sharp_object_hazard", "confidence": 0.90, "severity": "critical"})
 
     caption_threats = extract_caption_threats(caption_text)
     evidence = {
@@ -231,6 +235,7 @@ def process_window_frames(
         "vehicle_count": float(vehicle_max),
         "vlm_flags": {
             "masked_intruder": masked_confirmed,
+            "climbing_hazard": vlm_flags["is_climbing_hazard"],
             "fighting": vlm_flags["is_fighting"],
             "stealing": vlm_flags["is_stealing"],
             "erratic": vlm_flags["is_erratic"],
@@ -252,13 +257,18 @@ def process_window_frames(
         alert_stage = "C"
         if "masked_intruder" not in tags:
             tags.insert(0, "masked_intruder")
+    elif vlm_flags["is_climbing_hazard"]:
+        alert_score = max(alert_score, 0.84)
+        alert_stage = "C"
+        if "child_safety" not in tags:
+            tags.insert(0, "child_safety")
     elif vlm_flags["is_fighting"] or vlm_flags["is_stealing"] or (
         vlm_flags["is_erratic"] and (people_max >= 1 or peak_motion >= 0.15)
     ):
         alert_score = max(alert_score, 0.78)
         alert_stage = "C"
     elif clip_threats.get("threat_margin", 0.0) >= 0.025 and clip_threats.get("top_threat") in (
-        "violence", "weapon", "intrusion", "stealing", "fire_smoke", "fallen"
+        "climbing_hazard", "violence", "weapon", "intrusion", "stealing", "fire_smoke", "fallen"
     ):
         alert_score = max(alert_score, 0.76)
         alert_stage = "C"

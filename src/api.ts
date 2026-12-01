@@ -239,6 +239,12 @@ export const api = {
 
   listVideos: () => apiFetch<{ videos: VideoInfo[] }>('/videos'),
 
+  allEvents: (limit = 100) =>
+    apiFetch<{ count: number; events: EventData[] }>(`/events?limit=${limit}`),
+
+  allAlerts: (topK = 50) =>
+    apiFetch<{ count: number; alerts: EventData[] }>(`/alerts?top_k=${topK}`),
+
   videoEvents: (videoId: string, limit = 100) =>
     apiFetch<{ video_id: string; count: number; events: EventData[] }>(
       `/videos/${videoId}/events?limit=${limit}`

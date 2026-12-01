@@ -47,13 +47,14 @@ VEHICLE_CLASSES = {"car", "truck", "bus", "motorcycle", "bicycle", "forklift"}
 # Zero-shot CLIP threat prompts (encoded once on first use, ~1ms per window thereafter)
 CLIP_THREAT_PROMPTS: Dict[str, str] = {
     "masked_intruder": "camera frame of a masked intruder wearing a ski mask, balaclava, bandana, or face covering",
+    "climbing_hazard": "camera frame of a child or person climbing onto a balcony railing, window ledge, stool, or high furniture",
     "violence":   "camera frame of people fighting, punching, or physically attacking",
     "stealing":   "camera frame of a person stealing or concealing an item from a shelf or table",
-    "fallen":     "camera frame of a person fallen unconscious or lying on the floor",
-    "weapon":     "camera frame of a person holding or aiming a knife, gun, or weapon",
+    "fallen":     "camera frame of a person or child fallen unconscious or lying on the floor",
+    "weapon":     "camera frame of a person or child holding or reaching for a sharp knife, scissors, or weapon",
     "intrusion":  "camera frame of a hooded or disguised intruder breaking in or prowling suspiciously",
-    "fire_smoke": "camera frame showing fire, flames, or heavy smoke",
-    "normal":     "camera frame of an unmasked person sitting or walking calmly with bare face visible",
+    "fire_smoke": "camera frame showing fire, flames, stove burner flame, or heavy smoke",
+    "normal":     "camera frame of an unmasked person or child sitting or walking safely indoors with bare face visible",
 }
 
 MASK_POSITIVE_PROMPTS: List[str] = [
@@ -606,16 +607,17 @@ class ModelManager:
             return None
 
         prompt_text = (
-            f"You are a forensic CCTV analyst reviewing {len(keyframes_pil)} sequential frames.\n"
+            f"You are a SafeNest household child-safety & home security analyst reviewing {len(keyframes_pil)} sequential frames.\n"
             "Output ONLY raw JSON with no markdown.\n"
-            "Describe what people are doing, focusing on faces (masked/disguised or bare), hands, posture, "
-            "physical contact, fallen persons, or objects picked up from tables/shelves.\n"
+            "Describe what people or children are doing, focusing on faces (masked/disguised or bare), climbing on railings/windows/furniture, "
+            "reaching near stoves or sharp objects (knives/scissors), physical contact, fallen persons, or unsafe behavior.\n"
             "Set is_masked_intruder=true if ANY person is wearing a ski mask, balaclava, bandana, cloth mask, "
             "or disguise covering their nose/mouth/face.\n"
-            "Set is_stealing=true ONLY if an item is concealed or taken from a table/shelf/counter.\n"
+            "Set is_climbing_hazard=true if a child or person is climbing onto a railing, window ledge, balcony, stool, or high furniture.\n"
+            "Set is_stealing=true ONLY if an item is concealed or taken suspiciously.\n"
             "Set is_fighting=true if anyone strikes, punches, kicks, or grapples another person.\n"
-            "Set is_erratic=true if movement is sudden, panicked, or aggressive.\n"
-            'Format: {"description": "...", "is_masked_intruder": false, "is_fighting": false, "is_stealing": false, "is_erratic": false}'
+            "Set is_erratic=true if movement is sudden, panicked, or unsafe.\n"
+            'Format: {"description": "...", "is_masked_intruder": false, "is_climbing_hazard": false, "is_fighting": false, "is_stealing": false, "is_erratic": false}'
         )
 
         messages = [{
@@ -668,6 +670,7 @@ class ModelManager:
                 return {
                     "description": str(parsed.get("description", "")).strip(),
                     "is_masked_intruder": bool(parsed.get("is_masked_intruder", False)),
+                    "is_climbing_hazard": bool(parsed.get("is_climbing_hazard", False)),
                     "is_fighting": bool(parsed.get("is_fighting", False)),
                     "is_stealing": bool(parsed.get("is_stealing", False)),
                     "is_erratic": bool(parsed.get("is_erratic", False)),

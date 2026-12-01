@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
-import { X, Video, Square, PhoneCall, ShieldAlert, Cpu, Sparkles, Loader2, CheckCircle2 } from 'lucide-react'
+import { X, Video, Square, PhoneCall, ShieldAlert, Cpu, Sparkles, Loader2, CheckCircle2, Moon, Shield } from 'lucide-react'
 import { api, type EventData, type MobileDeviceInfo, type SystemModelsStatus } from '../api'
 
 interface LiveBox {
@@ -12,7 +12,22 @@ interface LiveBox {
     track_id: number | null
     high_risk?: boolean
     masked_intruder?: boolean
+    in_hazard_zone?: boolean
 }
+
+interface HazardZoneRect {
+    x1: number
+    y1: number
+    x2: number
+    y2: number
+}
+
+const HAZARD_PRESETS: Array<{ id: string; label: string; zone: HazardZoneRect | null }> = [
+    { id: 'off', label: 'Off', zone: null },
+    { id: 'balcony', label: 'Balcony / Window', zone: { x1: 0.56, y1: 0.10, x2: 0.96, y2: 0.90 } },
+    { id: 'stove', label: 'Kitchen Stove', zone: { x1: 0.04, y1: 0.30, x2: 0.45, y2: 0.94 } },
+    { id: 'door', label: 'Main Exit Door', zone: { x1: 0.25, y1: 0.08, x2: 0.75, y2: 0.88 } },
+]
 
 interface LiveWebcamModalProps {
     onClose: () => void
@@ -29,11 +44,25 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
 
     const [sessionId, setSessionId] = useState(() => `webcam_${Date.now()}`)
     const sessionIdRef = useRef(sessionId)
-    const [cameraName, setCameraName] = useState('Laptop Webcam')
+    const [cameraName, setCameraName] = useState('Living Room / Nursery Cam')
     const [running, setRunning] = useState(false)
     const [stopping, setStopping] = useState(false)
     const [error, setError] = useState('')
     const [confThreshold, setConfThreshold] = useState(0.25)
+
+    // Child-Safety Hazard Geofence + Night Watch Mode
+    const [hazardPreset, setHazardPreset] = useState<string>('balcony')
+    const [hazardZone, setHazardZone] = useState<HazardZoneRect | null>(HAZARD_PRESETS[1].zone)
+    const [zoneName, setZoneName] = useState<string>('Balcony / Window')
+    const [nightMode, setNightMode] = useState<boolean>(false)
+    const [zoneBreachLive, setZoneBreachLive] = useState<boolean>(false)
+    const hazardZoneRef = useRef<HazardZoneRect | null>(hazardZone)
+    const zoneNameRef = useRef<string>(zoneName)
+    const nightModeRef = useRef<boolean>(nightMode)
+    const zoneBreachRef = useRef<boolean>(false)
+    const dragStartRef = useRef<{ x: number; y: number } | null>(null)
+    const [dragPreview, setDragPreview] = useState<HazardZoneRect | null>(null)
+    const dragPreviewRef = useRef<HazardZoneRect | null>(null)
 
     const [peopleCount, setPeopleCount] = useState(0)
     const [vehicleCount, setVehicleCount] = useState(0)
@@ -87,6 +116,20 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
         }
     }, [refreshStatus])
 
+    const sendLiveConfig = useCallback((hz: HazardZoneRect | null, zName: string, night: boolean) => {
+        hazardZoneRef.current = hz
+        zoneNameRef.current = zName
+        nightModeRef.current = night
+        if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+            wsRef.current.send(JSON.stringify({
+                type: 'config',
+                hazard_zone: hz,
+                zone_name: zName,
+                night_mode: night,
+            }))
+        }
+    }, [])
+
     const drawBoxes = useCallback((boxes: LiveBox[]) => {
         const overlay = canvasRef.current
         const video = videoRef.current
@@ -102,19 +145,51 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
         if (!ctx) return
         ctx.clearRect(0, 0, w, h)
 
+        // Draw active Hazard Geofence or live drag-preview rectangle
+        const activeZone = dragPreviewRef.current || hazardZoneRef.current
+        if (activeZone) {
+            const zx = activeZone.x1 * w
+            const zy = activeZone.y1 * h
+            const zw = (activeZone.x2 - activeZone.x1) * w
+            const zh = (activeZone.y2 - activeZone.y1) * h
+            const breached = zoneBreachRef.current
+            ctx.save()
+            ctx.fillStyle = breached ? 'rgba(239, 68, 68, 0.22)' : 'rgba(245, 158, 11, 0.14)'
+            ctx.fillRect(zx, zy, zw, zh)
+            ctx.strokeStyle = breached ? '#EF4444' : '#F59E0B'
+            ctx.lineWidth = breached ? 3 : 2
+            ctx.setLineDash([8, 5])
+            ctx.strokeRect(zx, zy, zw, zh)
+            ctx.setLineDash([])
+            const zLabel = breached
+                ? `BREACH: ${zoneNameRef.current.toUpperCase()}`
+                : `DANGER ZONE: ${zoneNameRef.current}`
+            ctx.font = 'bold 11px ui-monospace, monospace'
+            const ztw = ctx.measureText(zLabel).width + 12
+            ctx.fillStyle = breached ? '#DC2626' : '#D97706'
+            ctx.fillRect(zx, Math.max(0, zy), ztw, 20)
+            ctx.fillStyle = '#FFFFFF'
+            ctx.fillText(zLabel, zx + 6, Math.max(14, zy + 14))
+            ctx.restore()
+        }
+
         for (const b of boxes) {
             const x = b.x1 * w
             const y = b.y1 * h
             const bw = (b.x2 - b.x1) * w
             const bh = (b.y2 - b.y1) * h
-            const isThreat = Boolean(b.high_risk || b.masked_intruder)
+            const isThreat = Boolean(b.high_risk || b.masked_intruder || b.in_hazard_zone)
             const color = isThreat ? '#EF4444' : b.label === 'person' ? '#2563EB' : '#10B981'
 
             ctx.strokeStyle = color
             ctx.lineWidth = isThreat ? 3.5 : 2.5
             ctx.strokeRect(x, y, bw, bh)
 
-            const displayLabel = b.masked_intruder ? 'MASKED INTRUDER' : b.label
+            const displayLabel = b.in_hazard_zone
+                ? 'ZONE BREACH'
+                : b.masked_intruder
+                ? 'MASKED INTRUDER'
+                : b.label
             const tag = `${displayLabel}${b.track_id != null ? ` #${b.track_id}` : ''} ${Math.round(b.conf * 100)}%`
             ctx.font = 'bold 11px ui-monospace, monospace'
             const tw = ctx.measureText(tag).width + 10
@@ -173,6 +248,7 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
 
             ws.onopen = () => {
                 setRunning(true)
+                sendLiveConfig(hazardZoneRef.current, zoneNameRef.current, nightModeRef.current)
                 const cap = captureCanvasRef.current || document.createElement('canvas')
                 captureCanvasRef.current = cap
                 cap.width = 640
@@ -204,6 +280,9 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                         setTotalAlerts(data.total_alerts ?? 0)
                         setWindowBusy(Boolean(data.window_analyzing))
                         setMaskedIntruderLive(Boolean(data.masked_intruder))
+                        const zBreach = Boolean(data.hazard_zone_breach)
+                        zoneBreachRef.current = zBreach
+                        setZoneBreachLive(zBreach)
                         drawBoxes(data.boxes || [])
                     } else if (data.type === 'window_event' && data.event) {
                         setLiveEvents(prev => [data.event, ...prev].slice(0, 25))
@@ -263,6 +342,62 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
         }
     }
 
+    const selectPreset = (presetId: string) => {
+        const preset = HAZARD_PRESETS.find(p => p.id === presetId)
+        if (!preset) return
+        setHazardPreset(preset.id)
+        setHazardZone(preset.zone)
+        const nextName = preset.zone ? preset.label : 'Restricted Zone'
+        setZoneName(nextName)
+        zoneBreachRef.current = false
+        setZoneBreachLive(false)
+        sendLiveConfig(preset.zone, nextName, nightMode)
+        drawBoxes([])
+    }
+
+    const toggleNightMode = () => {
+        const next = !nightMode
+        setNightMode(next)
+        sendLiveConfig(hazardZone, zoneName, next)
+    }
+
+    const handleCanvasMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+        if (!running) return
+        const rect = e.currentTarget.getBoundingClientRect()
+        const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)))
+        const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)))
+        dragStartRef.current = { x: nx, y: ny }
+    }
+
+    const handleCanvasMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+        if (!dragStartRef.current) return
+        const rect = e.currentTarget.getBoundingClientRect()
+        const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)))
+        const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)))
+        const s = dragStartRef.current
+        const preview: HazardZoneRect = {
+            x1: Math.min(s.x, nx),
+            y1: Math.min(s.y, ny),
+            x2: Math.max(s.x, nx),
+            y2: Math.max(s.y, ny),
+        }
+        dragPreviewRef.current = preview
+        setDragPreview(preview)
+    }
+
+    const handleCanvasMouseUp = () => {
+        const preview = dragPreviewRef.current
+        dragStartRef.current = null
+        dragPreviewRef.current = null
+        setDragPreview(null)
+        if (preview && (preview.x2 - preview.x1) >= 0.06 && (preview.y2 - preview.y1) >= 0.06) {
+            setHazardPreset('custom')
+            setHazardZone(preview)
+            setZoneName('Custom Hazard Zone')
+            sendLiveConfig(preview, 'Custom Hazard Zone', nightMode)
+        }
+    }
+
     const phoneWebUrl = `${window.location.origin}/phone-alert`
 
     return (
@@ -277,16 +412,22 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                         </div>
                         <div>
                             <div className="flex items-center gap-2">
-                                <h3 className="text-base font-bold text-slate-900">Live Laptop Webcam Surveillance</h3>
+                                <h3 className="text-base font-bold text-slate-900">SafeNest Live Nursery &amp; Home Monitor</h3>
                                 {running && (
                                     <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-red-100 text-red-700">
                                         <span className="w-1.5 h-1.5 rounded-full bg-red-600 animate-pulse" />
                                         LIVE · {elapsedS.toFixed(0)}s
                                     </span>
                                 )}
+                                {nightMode && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
+                                        <Moon className="w-3 h-3" />
+                                        Night Watch
+                                    </span>
+                                )}
                             </div>
                             <p className="text-xs text-slate-500">
-                                Real-time YOLO + ByteTrack + Local Qwen2.5-VL (Gemini reserved for on-demand reports & borderline verification)
+                                Real-time YOLO + ByteTrack + Hazard Geofence + Local Qwen2.5-VL Child Safety Shield
                             </p>
                         </div>
                     </div>
@@ -302,22 +443,42 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                 <div className="p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-3 gap-5">
                     {/* Left: Video Feed + Controls */}
                     <div className="lg:col-span-2 space-y-4">
-                        <div className="relative bg-slate-950 rounded-2xl overflow-hidden aspect-video border border-slate-800 flex items-center justify-center">
+                        <div
+                            onMouseDown={handleCanvasMouseDown}
+                            onMouseMove={handleCanvasMouseMove}
+                            onMouseUp={handleCanvasMouseUp}
+                            title={running ? 'Drag on video to draw custom Hazard Zone' : undefined}
+                            className={`relative bg-slate-950 rounded-2xl overflow-hidden aspect-video border border-slate-800 flex items-center justify-center ${running ? 'cursor-crosshair select-none' : ''}`}
+                        >
                             <video ref={videoRef} muted playsInline className="w-full h-full object-contain" />
                             <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+                            {dragPreview && (
+                                <div
+                                    className="absolute border-2 border-dashed border-amber-400 bg-amber-400/20 pointer-events-none"
+                                    style={{
+                                        left: `${dragPreview.x1 * 100}%`,
+                                        top: `${dragPreview.y1 * 100}%`,
+                                        width: `${(dragPreview.x2 - dragPreview.x1) * 100}%`,
+                                        height: `${(dragPreview.y2 - dragPreview.y1) * 100}%`,
+                                    }}
+                                />
+                            )}
                             {!running && (
                                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center p-6 bg-slate-950/80">
                                     <Video className="w-10 h-10 text-blue-400 mb-3" />
-                                    <p className="text-sm font-semibold text-white">Ready to stream Laptop Webcam</p>
+                                    <p className="text-sm font-semibold text-white">Ready to monitor Household Room Camera</p>
                                     <p className="text-xs text-slate-400 max-w-sm mt-1">
-                                        Runs YOLO + ByteTrack locally on every frame and triggers Qwen/alerts only on active motion windows.
+                                        Tracks people, sharp hazards, climbing risks, and Danger Zone geofence breaches in real time.
                                     </p>
                                 </div>
                             )}
-                            {(maskedIntruderLive || instantAlertBanner) && (
+                            {(zoneBreachLive || maskedIntruderLive || instantAlertBanner) && (
                                 <div className="absolute top-3 right-3 bg-red-600/95 text-white text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-2 shadow-lg animate-pulse">
                                     <ShieldAlert className="w-4 h-4 shrink-0" />
-                                    <span>{instantAlertBanner || 'MASKED INTRUDER DETECTED — STAGE C'}</span>
+                                    <span>
+                                        {instantAlertBanner
+                                            || (zoneBreachLive ? `DANGER ZONE BREACH (${zoneName.toUpperCase()}) — CALLING PARENT` : 'CRITICAL ALERT DETECTED — STAGE C')}
+                                    </span>
                                 </div>
                             )}
                             {windowBusy && (
@@ -326,6 +487,48 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                                     <span>Analyzing active window...</span>
                                 </div>
                             )}
+                        </div>
+
+                        {/* Household Child-Safety Geofence & Night Mode Bar */}
+                        <div className="bg-amber-50/70 border border-amber-200/90 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] font-bold text-amber-900 flex items-center gap-1 mr-1">
+                                    <Shield className="w-3.5 h-3.5 text-amber-600" />
+                                    Hazard Zone:
+                                </span>
+                                {HAZARD_PRESETS.map((p) => (
+                                    <button
+                                        key={p.id}
+                                        type="button"
+                                        onClick={() => selectPreset(p.id)}
+                                        className={`cursor-pointer text-[11px] font-semibold px-2.5 py-1 rounded-lg border transition-all ${
+                                            hazardPreset === p.id
+                                                ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                                                : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100/70'
+                                        }`}
+                                    >
+                                        {p.label}
+                                    </button>
+                                ))}
+                                {hazardPreset === 'custom' && (
+                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-600 text-white">
+                                        Custom Box Active
+                                    </span>
+                                )}
+                            </div>
+                            <button
+                                type="button"
+                                onClick={toggleNightMode}
+                                className={`cursor-pointer flex items-center gap-1.5 text-[11px] font-semibold px-3 py-1.5 rounded-lg border transition-all ${
+                                    nightMode
+                                        ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                }`}
+                                title="Instant parent call if child leaves bed or moves during night watch"
+                            >
+                                <Moon className="w-3.5 h-3.5" />
+                                <span>{nightMode ? 'Night Watch: ON' : 'Night Watch: OFF'}</span>
+                            </button>
                         </div>
 
                         {/* Live Telemetry Strip */}
@@ -440,7 +643,7 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                             <div className="flex items-center justify-between">
                                 <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                                     <PhoneCall className="w-3.5 h-3.5 text-blue-600" />
-                                    Phone Call-Alert Receiver
+                                    Parent Call-Alert Receiver
                                 </span>
                                 <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
                                     mobileDevices.length > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'
@@ -449,7 +652,7 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                                 </span>
                             </div>
                             <p className="text-[11px] text-slate-600 leading-relaxed">
-                                Open <span className="font-semibold">/phone-alert</span> on your phone&apos;s browser (or use your Colab <code className="font-mono">trycloudflare.com/phone-alert</code> URL):
+                                Open <span className="font-semibold">/phone-alert</span> on parent&apos;s phone browser (or Colab <code className="font-mono">trycloudflare.com/phone-alert</code> URL):
                             </p>
                             <code className="block text-[10px] bg-white border border-blue-200 rounded-lg px-2.5 py-1.5 text-slate-700 break-all select-all">
                                 {phoneWebUrl}
@@ -459,7 +662,7 @@ export default function LiveWebcamModal({ onClose, onSessionDone }: LiveWebcamMo
                                 className="cursor-pointer w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-white hover:bg-blue-50 text-blue-700 border border-blue-300 text-xs font-semibold rounded-lg transition-all"
                             >
                                 <PhoneCall className="w-3.5 h-3.5" />
-                                <span>Dispatch Security Call</span>
+                                <span>Test Parent Alert Call</span>
                             </button>
                             {testCallMsg && <p className="text-[11px] text-slate-600">{testCallMsg}</p>}
                             {callNotification && (

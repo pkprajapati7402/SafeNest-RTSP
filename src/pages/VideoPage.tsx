@@ -167,7 +167,7 @@ export default function VideoPage() {
                                         const blobUrl = URL.createObjectURL(blob)
                                         const a = document.createElement('a')
                                         a.href = blobUrl
-                                        a.download = `lensql_incident_report_${videoId}.txt`
+                                        a.download = `safenest_safety_report_${videoId}.txt`
                                         document.body.appendChild(a)
                                         a.click()
                                         document.body.removeChild(a)
@@ -208,7 +208,7 @@ export default function VideoPage() {
                                         const blobUrl = URL.createObjectURL(blob)
                                         const a = document.createElement('a')
                                         a.href = blobUrl
-                                        a.download = `lensql_incident_report_${videoId}.pdf`
+                                        a.download = `safenest_safety_report_${videoId}.pdf`
                                         document.body.appendChild(a)
                                         a.click()
                                         document.body.removeChild(a)
@@ -678,7 +678,7 @@ function ChatPanel({ videoId }: { videoId: string }) {
             } else {
                 setMessages([{
                     id: 'init', role: 'assistant',
-                    text: 'LensQL AI Forensic Agent ready. Ask specific questions about this surveillance footage, identify subject posture, or query exact timestamps.\n\nSelect a suggestion below or type your inquiry.',
+                    text: 'SafeNest AI Home Safety Assistant ready. Ask specific questions about this room feed, check climbing or danger-zone activity, or query exact timestamps.\n\nSelect a suggestion below or type your question.',
                 }])
             }
         }).catch(() => {
@@ -895,9 +895,9 @@ function MemoryPanel({ videoId }: { videoId: string }) {
             <div className="bg-white rounded-2xl p-4.5 flex gap-3.5 border border-slate-200/80 shadow-xs">
                 <Flaticon name="search" className="text-blue-600 text-base shrink-0 mt-0.5" />
                 <div>
-                    <p className="text-sm font-bold text-slate-900 mb-0.5">Cross-Video Surveillance Intelligence</p>
+                    <p className="text-sm font-bold text-slate-900 mb-0.5">Cross-Room Child Safety Search</p>
                     <p className="text-xs text-slate-500 leading-relaxed">
-                        Query persistent memory across <span className="text-slate-700 font-semibold">all</span> ingested surveillance streams to spot repeat suspects and security threats.
+                        Query semantic memory across <span className="text-slate-700 font-semibold">all</span> home camera streams to review hazard alerts and activity history.
                     </p>
                 </div>
             </div>
@@ -1752,7 +1752,7 @@ function ChainOfCustodyModal({
     const [copied, setCopied] = useState(false)
     const hash = report?.chain_of_custody?.sha256_evidence_hash || report?.evidence_hash || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
     const timestamp = report?.chain_of_custody?.timestamp_utc || report?.generated_at || new Date().toISOString()
-    const watermark = report?.chain_of_custody?.forensic_watermark || `LENSQL-SEAL-${hash.substring(0, 12).toUpperCase()}`
+    const watermark = report?.chain_of_custody?.forensic_watermark || `SAFENEST-SEAL-${hash.substring(0, 12).toUpperCase()}`
 
     const handleCopy = () => {
         navigator.clipboard.writeText(hash)
@@ -1817,7 +1817,7 @@ function ChainOfCustodyModal({
                     </div>
 
                     <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-[11px] text-emerald-900 leading-relaxed font-sans">
-                        <span className="font-bold">Courtroom & Insurance Admissibility:</span> Every frame ingested by LensQL AI is cryptographically sealed at time of analysis. This provides mathematical non-repudiation, preventing generative hallucinations and ensuring legal chain of custody.
+                        <span className="font-bold">Tamper-Evident Home Audit Seal:</span> Every frame analyzed by SafeNest AI can be verified with a SHA-256 timestamped evidence hash for authentic safety incident logs.
                     </div>
                 </div>
 
@@ -2022,21 +2022,21 @@ function DispatchModal({
                 {channelTab === 'whatsapp' && (
                     <div className="space-y-3.5 animate-fade-in text-xs">
                         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3.5 text-emerald-950">
-                            <span className="font-bold block mb-1">WhatsApp Business Cloud API (Meta Graph Connector)</span>
+                            <span className="font-bold block mb-1">Parent Alert Call &amp; Messaging Dispatch</span>
                             <p className="text-[11px] text-emerald-800 leading-relaxed">
-                                Ideal for retail and cafe owners in India & globally. Sends rich interactive template cards directly to the business owner with one-touch action buttons:
+                                Built for parents and caregivers. Sends urgent voice-spoken alerts and snapshot cards directly to registered phones with one-touch response buttons:
                             </p>
                         </div>
 
                         <div className="bg-slate-900 text-white p-4 rounded-xl border border-slate-800 font-mono text-xs space-y-2">
-                            <div className="text-emerald-400 font-bold">💬 WhatsApp Template: security_incident_alert_v1</div>
+                            <div className="text-emerald-400 font-bold">🔔 SafeNest Alert Card: child_safety_hazard_v1</div>
                             <div className="text-slate-300 text-[11px]">
-                                "🚨 *Critical Perimeter Alert on Cam-02:* Cash drawer intrusion detected at 02:14 AM. 1 person in frame."
+                                "🚨 *Critical Child Safety Alert on Balcony Cam:* Person entered Balcony Danger Zone at 02:14 PM."
                             </div>
                             <div className="flex gap-2 pt-2">
-                                <span className="bg-slate-800 px-2.5 py-1 rounded border border-slate-700 text-[10px] text-red-400 font-bold">[ 🚓 Call Emergency 911 ]</span>
-                                <span className="bg-slate-800 px-2.5 py-1 rounded border border-slate-700 text-[10px] text-amber-400 font-bold">[ 🔊 Sound Alarm ]</span>
-                                <span className="bg-slate-800 px-2.5 py-1 rounded border border-slate-700 text-[10px] text-slate-300 font-bold">[ ❌ False Alarm ]</span>
+                                <span className="bg-slate-800 px-2.5 py-1 rounded border border-slate-700 text-[10px] text-emerald-400 font-bold">[ ✅ Child Safe ]</span>
+                                <span className="bg-slate-800 px-2.5 py-1 rounded border border-slate-700 text-[10px] text-red-400 font-bold">[ 🚨 Escalate Alert ]</span>
+                                <span className="bg-slate-800 px-2.5 py-1 rounded border border-slate-700 text-[10px] text-slate-300 font-bold">[ ❌ Dismiss ]</span>
                             </div>
                         </div>
 

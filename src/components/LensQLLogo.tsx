@@ -52,7 +52,7 @@ export function LensQLLogo({
             </svg>
             {showText && (
                 <span className={textClassName}>
-                    Lens<span className="text-blue-600">QL</span> <span className="text-xs uppercase px-1.5 py-0.5 rounded bg-blue-100/70 text-blue-700 font-mono tracking-wider font-bold ml-0.5">AI</span>
+                    Safe<span className="text-blue-600">Nest</span> <span className="text-xs uppercase px-1.5 py-0.5 rounded bg-emerald-100/70 text-emerald-700 font-mono tracking-wider font-bold ml-0.5">AI</span>
                 </span>
             )}
         </div>

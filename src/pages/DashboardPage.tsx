@@ -4,7 +4,7 @@ import { Loader2, ChevronRight, X, Video } from 'lucide-react'
 import { Flaticon } from '../components/Flaticon'
 import { LensQLLogo } from '../components/LensQLLogo'
 import LiveWebcamModal from '../components/LiveWebcamModal'
-import { api, type VideoInfo, type MemoryQueryResult } from '../api'
+import { api, type VideoInfo, type MemoryQueryResult, type EventData, type SystemModelsStatus, type MobileAlertResponseRecord } from '../api'
 
 export default function DashboardPage() {
     const [videos, setVideos] = useState<VideoInfo[]>([])
@@ -55,10 +55,10 @@ export default function DashboardPage() {
                             <LensQLLogo className="w-9 h-9" />
                             <div>
                                 <h1 className="text-base sm:text-lg font-bold text-slate-900 tracking-tight leading-tight group-hover:text-blue-600 transition-colors">
-                                    Lens<span className="text-blue-600">QL</span> <span className="text-xs uppercase px-1.5 py-0.5 rounded bg-blue-100/80 text-blue-700 font-mono tracking-wider font-bold ml-0.5">AI</span>
+                                    Safe<span className="text-blue-600">Nest</span> <span className="text-xs uppercase px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-700 font-mono tracking-wider font-bold ml-0.5">AI</span>
                                 </h1>
                                 <p className="text-[11px] sm:text-xs text-slate-400 font-normal">
-                                    Forensic Query  ·  Neural Surveillance
+                                    Child Safety  ·  Household AI Monitor
                                 </p>
                             </div>
                         </div>
@@ -358,18 +358,18 @@ function SidebarItem({ iconName, label, active, badge, badgeColor = 'slate', onC
 function SystemStatusWidget() {
     return (
         <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 space-y-1.5 mt-4">
-            <p className="text-xs font-semibold text-slate-700">System Status</p>
+            <p className="text-xs font-semibold text-slate-700">SafeNest Shield Status</p>
             <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-600">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Operational
+                Active Guard
             </p>
-            <p className="text-[11px] text-slate-400">All systems running smoothly</p>
+            <p className="text-[11px] text-slate-400">Child safety &amp; home monitors ready</p>
             <div className="pt-2 border-t border-slate-200/60 flex items-center justify-between text-[10px] text-slate-500">
                 <span className="flex items-center gap-1">
                     <Flaticon name="chip" className="text-slate-400 text-xs" />
-                    GPU T4 Active
+                    YOLO + Qwen + Web Call
                 </span>
-                <span className="text-emerald-600 font-medium">99.9%</span>
+                <span className="text-emerald-600 font-medium">LIVE</span>
             </div>
         </div>
     )
@@ -425,12 +425,12 @@ function DashboardView({ videos, loading, totalEvents, totalAlerts, totalTime, o
                 />
             </div>
 
-            {/* Card 3: Surveillance Feeds & Archives */}
+            {/* Card 3: Room Cameras & Recorded Feeds */}
             <div id="feeds-section" className="space-y-3">
                 <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
                         <Flaticon name="search" className="text-blue-600 text-sm" />
-                        <h2 className="text-sm font-bold text-slate-900">Surveillance Feeds & Archives</h2>
+                        <h2 className="text-sm font-bold text-slate-900">Home Camera Feeds &amp; Room Archives</h2>
                     </div>
                     {videos.length > 0 && (
                         <span className="text-xs font-medium text-slate-500 bg-slate-100 px-2.5 py-1 rounded-full border border-slate-200">
@@ -451,10 +451,10 @@ function DashboardView({ videos, loading, totalEvents, totalAlerts, totalTime, o
                             <Flaticon name="video-camera" type="sr" className="text-2xl text-blue-600" />
                         </div>
                         <h3 className="text-base font-bold text-slate-900 mb-1.5">
-                            No surveillance footage ingested
+                            No home room cameras or clips yet
                         </h3>
                         <p className="text-xs text-slate-500 max-w-md mx-auto mb-6 leading-relaxed">
-                            Upload CCTV, drone, or security camera footage to trigger <span className="text-blue-600 font-semibold">autonomous neural</span> motion tracking, <span className="text-slate-700 font-medium">cognitive multimodal forensic analysis</span>, and semantic video search.
+                            Start <span className="text-blue-600 font-semibold">Live Webcam</span> or upload nursery, living room, or balcony clips to run <span className="text-slate-700 font-medium">real-time child safety detection, hazard geofencing, and instant parent phone alerts</span>.
                         </p>
                         <button
                             onClick={onUpload}
@@ -482,18 +482,25 @@ function DashboardView({ videos, loading, totalEvents, totalAlerts, totalTime, o
 // ─── 2. Cross-Video Intelligence View ─────────────────────────────────────────
 
 function IntelligenceView({ videos }: { videos: VideoInfo[] }) {
+    const [sysStatus, setSysStatus] = useState<SystemModelsStatus | null>(null)
+    useEffect(() => {
+        api.systemModels().then(setSysStatus).catch(() => {})
+    }, [])
+
+    const indexedEvents = videos.reduce((s, v) => s + (v.total_events || 0), 0)
+
     return (
         <div className="space-y-6 animate-fade-in">
             <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs">
                 <div className="flex items-center justify-between pb-4 border-b border-slate-100 mb-6">
                     <div>
-                        <h2 className="text-lg font-bold text-slate-900">Cross-Video Intelligence Hub</h2>
+                        <h2 className="text-lg font-bold text-slate-900">Home Safety Memory &amp; Search Hub</h2>
                         <p className="text-xs text-slate-500 mt-0.5">
-                            Unified vector retrieval across {videos.length} surveillance feeds with temporal forensic correlation.
+                            Unified semantic retrieval across {videos.length} home camera feeds &amp; recordings.
                         </p>
                     </div>
                     <span className="text-xs font-semibold px-2.5 py-1 bg-blue-50 text-blue-600 border border-blue-200 rounded-full">
-                        RAG Active
+                        Vector Search Active
                     </span>
                 </div>
                 <GlobalMemoryChat />
@@ -503,28 +510,28 @@ function IntelligenceView({ videos }: { videos: VideoInfo[] }) {
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
                     <div className="flex items-center gap-2 mb-2">
                         <Flaticon name="brain" type="sr" className="text-blue-600 text-base" />
-                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Semantic Memory</h3>
+                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Indexed Moments</h3>
                     </div>
-                    <p className="text-2xl font-bold text-slate-900">2,410</p>
-                    <p className="text-xs text-slate-400 mt-1">Multi-modal vector embeddings stored</p>
+                    <p className="text-2xl font-bold text-slate-900">{indexedEvents}</p>
+                    <p className="text-xs text-slate-400 mt-1">CLIP embeddings stored across home cameras</p>
                 </div>
 
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
                     <div className="flex items-center gap-2 mb-2">
                         <Flaticon name="search" className="text-emerald-600 text-base" />
-                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Search Latency</h3>
+                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Cloud Quota Saved</h3>
                     </div>
-                    <p className="text-2xl font-bold text-slate-900">42ms</p>
-                    <p className="text-xs text-slate-400 mt-1">Cosine similarity nearest-neighbor lookup</p>
+                    <p className="text-2xl font-bold text-slate-900">{sysStatus?.gemini_quota.gemini_calls_saved ?? 0}</p>
+                    <p className="text-xs text-slate-400 mt-1">Routine windows handled 100% locally</p>
                 </div>
 
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
                     <div className="flex items-center gap-2 mb-2">
                         <Flaticon name="shield" type="sr" className="text-purple-600 text-base" />
-                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Indexed Cameras</h3>
+                        <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Monitored Rooms</h3>
                     </div>
-                    <p className="text-2xl font-bold text-slate-900">{Math.max(videos.length, 1)}</p>
-                    <p className="text-xs text-slate-400 mt-1">Surveillance channel archives linked</p>
+                    <p className="text-2xl font-bold text-slate-900">{videos.length}</p>
+                    <p className="text-xs text-slate-400 mt-1">Recorded rooms &amp; live webcam sessions</p>
                 </div>
             </div>
         </div>
@@ -534,42 +541,34 @@ function IntelligenceView({ videos }: { videos: VideoInfo[] }) {
 // ─── 3. Alerts View ───────────────────────────────────────────────────────────
 
 function AlertsView({ videos, onSelectVideo }: { videos: VideoInfo[]; onSelectVideo: (id: string) => void }) {
-    const [filter, setFilter] = useState<'all' | 'high' | 'medium' | 'normal'>('all')
+    const [filter, setFilter] = useState<'all' | 'C' | 'B' | 'A'>('all')
+    const [alerts, setAlerts] = useState<EventData[]>([])
+    const [responses, setResponses] = useState<MobileAlertResponseRecord[]>([])
+    const [loading, setLoading] = useState(true)
 
-    const simulatedAlerts = [
-        {
-            id: 'alt-1',
-            stage: 'C',
-            title: 'Critical Intrusion & Erratic Movement',
-            camera: videos[0]?.name || 'CAM-01 Entrance Security',
-            videoId: videos[0]?.id || '',
-            timestamp: '00:14 – 00:26',
-            description: 'Subject observed crawling along the floor near doorway and looking directly into camera. Stage C perimeter violation flagged.',
-            severity: 'high' as const,
-        },
-        {
-            id: 'alt-2',
-            stage: 'B',
-            title: 'Unattended Baggage & Suspicious Loitering',
-            camera: videos[1]?.name || videos[0]?.name || 'CAM-03 Corridor West',
-            videoId: videos[1]?.id || videos[0]?.id || '',
-            timestamp: '01:05 – 01:28',
-            description: 'Subject remained stationary in restricted pathway for over 22 seconds without authorized badge check.',
-            severity: 'medium' as const,
-        },
-        {
-            id: 'alt-3',
-            stage: 'A',
-            title: 'Rapid Motion After Hours',
-            camera: videos[0]?.name || 'CAM-02 Warehouse Gate',
-            videoId: videos[0]?.id || '',
-            timestamp: '02:40 – 02:48',
-            description: 'Transient velocity spike detected across zone boundary. Neural vision classified subject as adult person.',
-            severity: 'normal' as const,
-        },
-    ]
+    const loadAlerts = useCallback(() => {
+        setLoading(true)
+        Promise.all([
+            api.allAlerts(50).catch(() => ({ count: 0, alerts: [] })),
+            api.mobileDevices().catch(() => ({ connected: [], registered: [], recent_responses: [] })),
+        ]).then(([altRes, mobRes]) => {
+            setAlerts(altRes.alerts || [])
+            setResponses(mobRes.recent_responses || [])
+        }).finally(() => setLoading(false))
+    }, [])
 
-    const filtered = simulatedAlerts.filter(a => filter === 'all' || a.severity === filter)
+    useEffect(() => { loadAlerts() }, [loadAlerts])
+
+    const filtered = alerts.filter(a => {
+        const st = String(a.alert?.stage || 'none').toUpperCase()
+        if (filter === 'all') return true
+        return st === filter
+    })
+
+    const fmtTs = (s: number) => {
+        const sec = Math.max(0, Math.floor(s || 0))
+        return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`
+    }
 
     return (
         <div className="space-y-6 animate-fade-in">
@@ -577,74 +576,131 @@ function AlertsView({ videos, onSelectVideo }: { videos: VideoInfo[]; onSelectVi
                 <div>
                     <div className="flex items-center gap-2">
                         <Flaticon name="bell" type="sr" className="text-red-600 text-lg" />
-                        <h2 className="text-lg font-bold text-slate-900">Security Threat Alerts Center</h2>
+                        <h2 className="text-lg font-bold text-slate-900">Child Safety &amp; Home Alerts Center</h2>
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                        High-priority threat windows flagged by neural motion heuristics and multimodal behavioral reasoning.
+                        Live hazard-zone breaches, climbing risks, sharp objects, and masked-intruder alerts verified from SQLite.
                     </p>
                 </div>
 
-                <div className="flex items-center gap-2">
-                    {(['all', 'high', 'medium', 'normal'] as const).map(f => (
+                <div className="flex flex-wrap items-center gap-2">
+                    {(['all', 'C', 'B', 'A'] as const).map(f => (
                         <button
                             key={f}
                             onClick={() => setFilter(f)}
-                            className={`cursor-pointer px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all ${
+                            className={`cursor-pointer px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
                                 filter === f
                                     ? 'bg-blue-600 text-white shadow-xs'
                                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                             }`}
                         >
-                            {f === 'all' ? 'All Alerts' : f === 'high' ? 'Stage C (Critical)' : f === 'medium' ? 'Stage B (Warning)' : 'Stage A (Notice)'}
+                            {f === 'all' ? 'All Alerts' : f === 'C' ? 'Stage C (Call Parent)' : f === 'B' ? 'Stage B (Warning)' : 'Stage A (Notice)'}
                         </button>
                     ))}
+                    <button
+                        onClick={loadAlerts}
+                        className="cursor-pointer px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700"
+                    >
+                        Refresh
+                    </button>
                 </div>
             </div>
 
-            <div className="grid gap-3">
-                {filtered.map(alert => (
-                    <div key={alert.id} className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                        <div className="flex items-start gap-3.5">
-                            <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-                                alert.stage === 'C' ? 'bg-red-50 text-red-600 border border-red-200' :
-                                alert.stage === 'B' ? 'bg-orange-50 text-orange-600 border border-orange-200' :
-                                'bg-amber-50 text-amber-600 border border-amber-200'
-                            }`}>
-                                <Flaticon name="shield-exclamation" type="sr" className="text-lg" />
-                            </div>
-                            <div>
-                                <div className="flex items-center gap-2">
-                                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-                                        alert.stage === 'C' ? 'bg-red-100 text-red-700' :
-                                        alert.stage === 'B' ? 'bg-orange-100 text-orange-700' :
-                                        'bg-amber-100 text-amber-700'
+            {loading ? (
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-10 flex items-center justify-center">
+                    <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+                </div>
+            ) : filtered.length === 0 ? (
+                <div className="bg-white border border-slate-200/80 rounded-2xl p-10 text-center">
+                    <p className="text-sm font-semibold text-slate-700">No flagged hazards in this stage</p>
+                    <p className="text-xs text-slate-400 mt-1">
+                        Start Live Webcam or upload a room clip to monitor danger zones, climbing risks, and household safety events.
+                    </p>
+                </div>
+            ) : (
+                <div className="grid gap-3">
+                    {filtered.map(alert => {
+                        const stage = String(alert.alert?.stage || 'A').toUpperCase()
+                        const matchedVid = videos.find(v => alert.clip_id?.startsWith(v.id)) || videos.find(v => v.name === alert.video_source)
+                        const rawLabel = (alert.event?.label || 'safety_alert').replace(/_/g, ' ')
+                        return (
+                            <div key={alert.clip_id} className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div className="flex items-start gap-3.5">
+                                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                                        stage === 'C' ? 'bg-red-50 text-red-600 border border-red-200' :
+                                        stage === 'B' ? 'bg-orange-50 text-orange-600 border border-orange-200' :
+                                        'bg-amber-50 text-amber-600 border border-amber-200'
                                     }`}>
-                                        STAGE {alert.stage}
-                                    </span>
-                                    <h3 className="text-sm font-bold text-slate-900">{alert.title}</h3>
+                                        <Flaticon name="shield-exclamation" type="sr" className="text-lg" />
+                                    </div>
+                                    <div>
+                                        <div className="flex flex-wrap items-center gap-2">
+                                            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                                stage === 'C' ? 'bg-red-100 text-red-700' :
+                                                stage === 'B' ? 'bg-orange-100 text-orange-700' :
+                                                'bg-amber-100 text-amber-700'
+                                            }`}>
+                                                STAGE {stage} · {((alert.alert?.score || 0) * 100).toFixed(0)}%
+                                            </span>
+                                            <h3 className="text-sm font-bold text-slate-900 capitalize">{rawLabel}</h3>
+                                        </div>
+                                        <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">{alert.caption || alert.alert?.reason || 'Hazard detected by SafeNest AI.'}</p>
+                                        <div className="flex items-center gap-3 text-xs text-slate-400 mt-2 font-mono">
+                                            <span>{alert.video_source || matchedVid?.name || 'Home Camera'}</span>
+                                            <span>·</span>
+                                            <span>{fmtTs(alert.start)} – {fmtTs(alert.end)}</span>
+                                        </div>
+                                    </div>
                                 </div>
-                                <p className="text-xs text-slate-600 mt-1 max-w-2xl leading-relaxed">{alert.description}</p>
-                                <div className="flex items-center gap-3 text-xs text-slate-400 mt-2 font-mono">
-                                    <span>{alert.camera}</span>
-                                    <span>·</span>
-                                    <span>{alert.timestamp}</span>
-                                </div>
-                            </div>
-                        </div>
 
-                        {alert.videoId ? (
-                            <button
-                                onClick={() => onSelectVideo(alert.videoId)}
-                                className="cursor-pointer shrink-0 flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 transition-all self-end sm:self-center"
-                            >
-                                <Flaticon name="play" type="sr" className="text-xs" />
-                                <span>Inspect Footage</span>
-                            </button>
-                        ) : (
-                            <span className="text-[11px] text-slate-400 italic">No video linked</span>
-                        )}
+                                {matchedVid ? (
+                                    <button
+                                        onClick={() => onSelectVideo(matchedVid.id)}
+                                        className="cursor-pointer shrink-0 flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 transition-all self-end sm:self-center"
+                                    >
+                                        <Flaticon name="play" type="sr" className="text-xs" />
+                                        <span>Inspect Clip</span>
+                                    </button>
+                                ) : (
+                                    <span className="text-[11px] text-slate-400 font-mono">{alert.clip_id}</span>
+                                )}
+                            </div>
+                        )
+                    })}
+                </div>
+            )}
+
+            {/* Parent Phone Call Response History */}
+            <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Parent Call Dispatch &amp; Acknowledgment History
+                    </span>
+                    <span className="text-xs font-medium text-slate-400">{responses.length} recorded responses</span>
+                </div>
+                {responses.length === 0 ? (
+                    <p className="text-xs text-slate-400 p-6 text-center">
+                        No parent phone call responses logged yet. When a parent taps Safe / Acknowledge / Escalate on the mobile receiver, it appears here.
+                    </p>
+                ) : (
+                    <div className="divide-y divide-slate-100">
+                        {responses.slice(0, 15).map((r) => (
+                            <div key={r.id} className="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                                <div className="flex items-center gap-2.5">
+                                    <span className={`px-2 py-0.5 rounded font-bold uppercase text-[10px] ${
+                                        r.action === 'escalate' ? 'bg-red-100 text-red-700' :
+                                        r.action === 'acknowledge' ? 'bg-emerald-100 text-emerald-700' :
+                                        'bg-slate-100 text-slate-600'
+                                    }`}>
+                                        {r.action}
+                                    </span>
+                                    <span className="font-medium text-slate-800">{r.caption || r.clip_id}</span>
+                                </div>
+                                <span className="text-slate-400 font-mono">{r.created_at}</span>
+                            </div>
+                        ))}
                     </div>
-                ))}
+                )}
             </div>
         </div>
     )
@@ -653,62 +709,96 @@ function AlertsView({ videos, onSelectVideo }: { videos: VideoInfo[]; onSelectVi
 // ─── 4. Events View ───────────────────────────────────────────────────────────
 
 function EventsView({ videos, onSelectVideo }: { videos: VideoInfo[]; onSelectVideo: (id: string) => void }) {
-    const simulatedEvents = [
-        { id: 'ev-1', type: 'erratic_movement', label: 'Erratic Movement Tracklet', conf: 96.4, start: '00:04', end: '00:12', dur: '8s', video: videos[0]?.name || 'mixkit-thief-creep.mp4', videoId: videos[0]?.id },
-        { id: 'ev-2', type: 'person_detected', label: 'Person Detection', conf: 98.1, start: '00:08', end: '00:22', dur: '14s', video: videos[0]?.name || 'mixkit-thief-creep.mp4', videoId: videos[0]?.id },
-        { id: 'ev-3', type: 'zone_breach', label: 'Zone Boundary Crossing', conf: 91.5, start: '00:15', end: '00:19', dur: '4s', video: videos[1]?.name || 'entrance-cctv.mp4', videoId: videos[1]?.id },
-        { id: 'ev-4', type: 'loitering', label: 'Persistent Stationary Dwell', conf: 89.0, start: '00:30', end: '00:48', dur: '18s', video: videos[0]?.name || 'mixkit-thief-creep.mp4', videoId: videos[0]?.id },
-    ]
+    const [events, setEvents] = useState<EventData[]>([])
+    const [loading, setLoading] = useState(true)
+
+    const loadEvents = useCallback(() => {
+        setLoading(true)
+        api.allEvents(100)
+            .then(res => setEvents(res.events || []))
+            .catch(() => setEvents([]))
+            .finally(() => setLoading(false))
+    }, [])
+
+    useEffect(() => { loadEvents() }, [loadEvents])
+
+    const fmtTs = (s: number) => {
+        const sec = Math.max(0, Math.floor(s || 0))
+        return `${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`
+    }
 
     return (
         <div className="space-y-6 animate-fade-in">
-            <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs">
-                <div className="flex items-center gap-2">
-                    <Flaticon name="pulse" className="text-emerald-600 text-lg" />
-                    <h2 className="text-lg font-bold text-slate-900">Computer Vision Events Stream</h2>
+            <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs flex items-center justify-between gap-4">
+                <div>
+                    <div className="flex items-center gap-2">
+                        <Flaticon name="pulse" className="text-emerald-600 text-lg" />
+                        <h2 className="text-lg font-bold text-slate-900">Real-Time Vision Events Stream</h2>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-1">
+                        Temporal motion tracklets, child safety hazard detections, and behavioral classifications logged in SQLite.
+                    </p>
                 </div>
-                <p className="text-xs text-slate-500 mt-1">
-                    Temporal motion tracklets, bounding box classifications, and spatial velocity vectors extracted by Edge Vision Engine.
-                </p>
+                <button
+                    onClick={loadEvents}
+                    className="cursor-pointer px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-700"
+                >
+                    Refresh
+                </button>
             </div>
 
             <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Detected Tracklets</span>
-                    <span className="text-xs font-medium text-slate-500">{simulatedEvents.length} active events</span>
+                    <span className="text-xs font-bold uppercase tracking-wider text-slate-400">Logged Events</span>
+                    <span className="text-xs font-medium text-slate-500">{events.length} events</span>
                 </div>
-                <div className="divide-y divide-slate-100">
-                    {simulatedEvents.map(ev => (
-                        <div key={ev.id} className="p-4 sm:px-6 flex items-center justify-between hover:bg-slate-50/80 transition-colors">
-                            <div className="flex items-center gap-3">
-                                <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
-                                    <Flaticon name="pulse" className="text-sm" />
-                                </div>
-                                <div>
-                                    <div className="flex items-center gap-2">
-                                        <p className="text-sm font-semibold text-slate-900">{ev.label}</p>
-                                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
-                                            {ev.conf}% CONF
-                                        </span>
+                {loading ? (
+                    <div className="p-10 flex items-center justify-center">
+                        <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+                    </div>
+                ) : events.length === 0 ? (
+                    <p className="text-xs text-slate-400 p-8 text-center">No vision events logged yet. Start Live Webcam or upload a video.</p>
+                ) : (
+                    <div className="divide-y divide-slate-100">
+                        {events.map(item => {
+                            const matchedVid = videos.find(v => item.clip_id?.startsWith(v.id)) || videos.find(v => v.name === item.video_source)
+                            const conf = Math.round((item.event?.confidence || 0) * 100)
+                            const dur = Math.max(1, Math.round((item.end || 0) - (item.start || 0)))
+                            return (
+                                <div key={item.clip_id} className="p-4 sm:px-6 flex items-center justify-between hover:bg-slate-50/80 transition-colors">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600 shrink-0">
+                                            <Flaticon name="pulse" className="text-sm" />
+                                        </div>
+                                        <div>
+                                            <div className="flex items-center gap-2">
+                                                <p className="text-sm font-semibold text-slate-900 capitalize">
+                                                    {(item.event?.label || 'activity').replace(/_/g, ' ')}
+                                                </p>
+                                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                                                    {conf}% CONF
+                                                </span>
+                                            </div>
+                                            <p className="text-xs text-slate-400 font-mono mt-0.5">
+                                                {item.video_source || matchedVid?.name || 'Home Camera'} · {fmtTs(item.start)} → {fmtTs(item.end)} ({dur}s)
+                                            </p>
+                                        </div>
                                     </div>
-                                    <p className="text-xs text-slate-400 font-mono mt-0.5">
-                                        {ev.video} · {ev.start} → {ev.end} ({ev.dur})
-                                    </p>
-                                </div>
-                            </div>
 
-                            {ev.videoId && (
-                                <button
-                                    onClick={() => onSelectVideo(ev.videoId!)}
-                                    className="cursor-pointer text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1"
-                                >
-                                    <span>Jump to Moment</span>
-                                    <ChevronRight className="w-3.5 h-3.5" />
-                                </button>
-                            )}
-                        </div>
-                    ))}
-                </div>
+                                    {matchedVid && (
+                                        <button
+                                            onClick={() => onSelectVideo(matchedVid.id)}
+                                            className="cursor-pointer text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+                                        >
+                                            <span>Jump to Moment</span>
+                                            <ChevronRight className="w-3.5 h-3.5" />
+                                        </button>
+                                    )}
+                                </div>
+                            )
+                        })}
+                    </div>
+                )}
             </div>
         </div>
     )
@@ -811,16 +901,21 @@ function FeedsView({ videos, loading, onUpload, onSelectVideo }: {
 // ─── 6. Compute & Status View ─────────────────────────────────────────────────
 
 function ComputeView({ totalTime, onGoBenchmarks }: { totalTime: number; onGoBenchmarks: () => void }) {
+    const [sysStatus, setSysStatus] = useState<SystemModelsStatus | null>(null)
+    useEffect(() => {
+        api.systemModels().then(setSysStatus).catch(() => {})
+    }, [])
+
     return (
         <div className="space-y-6 animate-fade-in">
             <div className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                     <div className="flex items-center gap-2">
                         <Flaticon name="chip" type="sr" className="text-purple-600 text-lg" />
-                        <h2 className="text-lg font-bold text-slate-900">Compute & Infrastructure Status</h2>
+                        <h2 className="text-lg font-bold text-slate-900">Compute &amp; Model Pipeline Status</h2>
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                        Real-time telemetry of GPU hardware acceleration, inference FPS, and model pipelines.
+                        Live hardware telemetry from SafeNest&apos;s GPU inference engine and 3-tier smart escalation stack.
                     </p>
                 </div>
                 <button
@@ -835,38 +930,38 @@ function ComputeView({ totalTime, onGoBenchmarks }: { totalTime: number; onGoBen
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
                     <div className="flex items-center justify-between mb-3">
-                        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">GPU Accelerator</span>
+                        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Hardware Device</span>
                         <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                     </div>
-                    <p className="text-xl font-bold text-slate-900">NVIDIA Tesla T4</p>
-                    <p className="text-xs text-slate-400 mt-1">15.8 GB VRAM · CUDA 12.4</p>
+                    <p className="text-lg font-bold text-slate-900 truncate">{sysStatus?.models.gpu_name || 'Connecting...'}</p>
+                    <p className="text-xs text-slate-400 mt-1">Mode: {sysStatus?.models.device.toUpperCase() || 'AUTO'}</p>
                 </div>
 
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
                     <div className="flex items-center justify-between mb-3">
-                        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">CV Pipeline</span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">GPU</span>
+                        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Vision Tracker</span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">TIER 0</span>
                     </div>
-                    <p className="text-xl font-bold text-slate-900">Edge Vision Core</p>
-                    <p className="text-xs text-slate-400 mt-1">18.2ms / frame (55 FPS)</p>
+                    <p className="text-lg font-bold text-slate-900 truncate">{sysStatus?.models.yolo_model || 'YOLO + ByteTrack'}</p>
+                    <p className="text-xs text-slate-400 mt-1">Real-time object &amp; geofence tracking</p>
                 </div>
 
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
                     <div className="flex items-center justify-between mb-3">
-                        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Multimodal AI</span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">LIVE</span>
+                        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Local VLM Core</span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-700">TIER 1</span>
                     </div>
-                    <p className="text-xl font-bold text-slate-900">Multimodal AI Core</p>
-                    <p className="text-xs text-slate-400 mt-1">1.14s forensic synthesis latency</p>
+                    <p className="text-lg font-bold text-slate-900 truncate">{sysStatus?.models.qwen_status || 'auto'}</p>
+                    <p className="text-xs text-slate-400 mt-1">Saved {sysStatus?.gemini_quota.gemini_calls_saved ?? 0} cloud API calls</p>
                 </div>
 
                 <div className="bg-white border border-slate-200/80 rounded-2xl p-5 shadow-xs">
                     <div className="flex items-center justify-between mb-3">
-                        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Active Compute</span>
+                        <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Logged Compute</span>
                         <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">READY</span>
                     </div>
                     <p className="text-xl font-bold text-slate-900">{totalTime.toFixed(0)}s</p>
-                    <p className="text-xs text-slate-400 mt-1">Total GPU inference logged</p>
+                    <p className="text-xs text-slate-400 mt-1">Total GPU processing time logged</p>
                 </div>
             </div>
         </div>
@@ -971,13 +1066,59 @@ function SettingsView() {
 // ─── 8. Activity Log View ─────────────────────────────────────────────────────
 
 function ActivityLogView({ videos }: { videos: VideoInfo[] }) {
-    const logs = [
-        { time: '11:26:19 PM', level: 'INFO', mod: 'SYSTEM', msg: 'LensQL AI Dashboard initialized successfully.' },
-        { time: '11:25:57 PM', level: 'INFO', mod: 'API-POLL', msg: `Surveillance database synced: ${videos.length} videos detected.` },
-        { time: '10:55:28 PM', level: 'INFO', mod: 'TUNNEL', msg: 'Cloudflare Tunnel connected to Colab backend.' },
-        { time: '10:48:12 PM', level: 'ALERT', mod: 'VISION', msg: 'Erratic movement flagged in perimeter zone [CAM-01].' },
-        { time: '10:42:01 PM', level: 'INFO', mod: 'FORENSIC-AI', msg: 'Multimodal forensic reasoning stream completed in 1.12s.' },
-    ]
+    const [logs, setLogs] = useState<Array<{ time: string; level: 'INFO' | 'ALERT'; mod: string; msg: string }>>([])
+    const [loading, setLoading] = useState(true)
+
+    const loadLogs = useCallback(() => {
+        setLoading(true)
+        Promise.all([
+            api.allAlerts(20).catch(() => ({ count: 0, alerts: [] })),
+            api.allEvents(20).catch(() => ({ count: 0, events: [] })),
+            api.mobileDevices().catch(() => ({ connected: [], registered: [], recent_responses: [] })),
+        ]).then(([altRes, evRes, mobRes]) => {
+            const entries: Array<{ time: string; level: 'INFO' | 'ALERT'; mod: string; msg: string }> = [
+                {
+                    time: new Date().toLocaleTimeString(),
+                    level: 'INFO',
+                    mod: 'SAFENEST',
+                    msg: `Household monitor synced: ${videos.length} camera feed(s), ${(mobRes.connected || []).length} parent receiver(s) online.`,
+                },
+            ]
+            for (const r of (mobRes.recent_responses || []).slice(0, 10)) {
+                entries.push({
+                    time: r.created_at ? new Date(r.created_at).toLocaleTimeString() : 'RECENT',
+                    level: r.action === 'escalate' ? 'ALERT' : 'INFO',
+                    mod: 'PARENT-CALL',
+                    msg: `Parent action [${r.action.toUpperCase()}]: ${r.caption || r.clip_id}`,
+                })
+            }
+            for (const a of (altRes.alerts || []).slice(0, 15)) {
+                entries.push({
+                    time: `${Math.round(a.start || 0)}s`,
+                    level: 'ALERT',
+                    mod: `STAGE-${String(a.alert?.stage || 'C').toUpperCase()}`,
+                    msg: `${(a.event?.label || 'hazard').replace(/_/g, ' ')} on ${a.video_source || a.clip_id}: ${a.caption || ''}`,
+                })
+            }
+            for (const e of (evRes.events || []).slice(0, 10)) {
+                if (e.alert?.stage && e.alert.stage !== 'none') continue
+                entries.push({
+                    time: `${Math.round(e.start || 0)}s`,
+                    level: 'INFO',
+                    mod: 'VISION',
+                    msg: `${(e.event?.label || 'activity').replace(/_/g, ' ')} (${Math.round((e.event?.confidence || 0) * 100)}%) on ${e.video_source || e.clip_id}`,
+                })
+            }
+            setLogs(entries)
+        }).finally(() => setLoading(false))
+    }, [videos.length])
+
+    useEffect(() => { loadLogs() }, [loadLogs])
+
+    const exportTrail = () => {
+        const text = logs.map(l => `[${l.level}] ${l.time} [${l.mod}] ${l.msg}`).join('\n')
+        navigator.clipboard?.writeText(text).catch(() => {})
+    }
 
     return (
         <div className="space-y-6 animate-fade-in">
@@ -985,38 +1126,52 @@ function ActivityLogView({ videos }: { videos: VideoInfo[] }) {
                 <div>
                     <div className="flex items-center gap-2">
                         <Flaticon name="document" className="text-slate-700 text-lg" />
-                        <h2 className="text-lg font-bold text-slate-900">Security & Activity Audit Log</h2>
+                        <h2 className="text-lg font-bold text-slate-900">Home Safety &amp; Activity Audit Log</h2>
                     </div>
                     <p className="text-xs text-slate-500 mt-1">
-                        Chronological record of system initialization, video ingestion, inference runs, and security alerts.
+                        Chronological record of live detections, hazard zone alerts, and parent call acknowledgments from SQLite.
                     </p>
                 </div>
-                <button
-                    onClick={() => alert('Audit log exported to clipboard')}
-                    className="cursor-pointer flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 transition-all self-start sm:self-center"
-                >
-                    <Flaticon name="cloud-download" className="text-slate-600 text-xs" />
-                    <span>Export Audit Trail</span>
-                </button>
+                <div className="flex items-center gap-2 self-start sm:self-center">
+                    <button
+                        onClick={loadLogs}
+                        className="cursor-pointer px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 transition-all"
+                    >
+                        Refresh
+                    </button>
+                    <button
+                        onClick={exportTrail}
+                        className="cursor-pointer flex items-center gap-1.5 px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl border border-slate-200 transition-all"
+                    >
+                        <Flaticon name="cloud-download" className="text-slate-600 text-xs" />
+                        <span>Copy Audit Trail</span>
+                    </button>
+                </div>
             </div>
 
             <div className="bg-white border border-slate-200/80 rounded-2xl shadow-xs overflow-hidden">
-                <div className="divide-y divide-slate-100 font-mono text-xs">
-                    {logs.map((l, i) => (
-                        <div key={i} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50 transition-colors">
-                            <div className="flex items-center gap-3">
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                    l.level === 'ALERT' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'
-                                }`}>
-                                    {l.level}
-                                </span>
-                                <span className="text-slate-400">{l.time}</span>
-                                <span className="text-slate-500 font-bold">[{l.mod}]</span>
-                                <span className="text-slate-800">{l.msg}</span>
+                {loading ? (
+                    <div className="p-10 flex items-center justify-center">
+                        <Loader2 className="w-5 h-5 text-blue-600 animate-spin" />
+                    </div>
+                ) : (
+                    <div className="divide-y divide-slate-100 font-mono text-xs">
+                        {logs.map((l, i) => (
+                            <div key={i} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-slate-50 transition-colors">
+                                <div className="flex items-center gap-3">
+                                    <span className={`px-2 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                                        l.level === 'ALERT' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600'
+                                    }`}>
+                                        {l.level}
+                                    </span>
+                                    <span className="text-slate-400 shrink-0">{l.time}</span>
+                                    <span className="text-slate-500 font-bold shrink-0">[{l.mod}]</span>
+                                    <span className="text-slate-800">{l.msg}</span>
+                                </div>
                             </div>
-                        </div>
-                    ))}
-                </div>
+                        ))}
+                    </div>
+                )}
             </div>
         </div>
     )
@@ -1032,10 +1187,10 @@ function GlobalMemoryChat() {
     const inputRef = useRef<HTMLInputElement>(null)
 
     const SUGGESTIONS = [
-        'High-risk incidents?',
-        'Fights or assaults?',
-        'Shoplifting events?',
-        'Trespassing or unauthorized access?',
+        'Child climbing or railing risks?',
+        'Danger zone breaches?',
+        'Masked intruders detected?',
+        'Sharp objects near child?',
     ]
 
     const ask = async (q: string) => {
@@ -1060,10 +1215,10 @@ function GlobalMemoryChat() {
                 </div>
                 <div>
                     <h2 className="text-base font-bold text-slate-900">
-                        Cross-Video Intelligence
+                        Cross-Room Child Safety Search
                     </h2>
                     <p className="text-xs text-slate-500 mt-0.5">
-                        Correlate patterns, incidents, and suspicious individuals across all surveillance cameras and archives.
+                        Ask natural-language questions across all nursery, kitchen, balcony, and doorway cameras.
                     </p>
                 </div>
             </div>
@@ -1077,7 +1232,7 @@ function GlobalMemoryChat() {
                     value={query}
                     onChange={e => setQuery(e.target.value)}
                     onKeyDown={e => e.key === 'Enter' && ask(query)}
-                    placeholder='Ask anything across all camera feeds, e.g. "Were there any prowlers or thefts?"'
+                    placeholder='Ask about any home camera, e.g. "Did anyone enter the balcony danger zone or climb near a window?"'
                     className="flex-1 text-sm text-slate-800 placeholder-slate-400 outline-none bg-transparent"
                 />
                 <button
@@ -1310,14 +1465,14 @@ function UploadModal({ onClose, onDone }: { onClose: () => void; onDone: () => v
                     <X className="w-4 h-4" />
                 </button>
 
-                <h3 className="text-base font-bold text-slate-900 mb-1">Upload Surveillance Video</h3>
+                <h3 className="text-base font-bold text-slate-900 mb-1">Upload Home Camera Clip</h3>
                 <p className="text-xs text-slate-400 mb-5">Supported formats: MP4, AVI, MOV — up to 5GB</p>
 
                 {done ? (
                     <div className="text-center py-8 space-y-2">
                         <Flaticon name="badge-check" type="sr" className="text-4xl text-emerald-500 mx-auto animate-bounce" />
-                        <p className="text-sm font-semibold text-slate-800">Processing Complete!</p>
-                        <p className="text-xs text-slate-400">Footage ingested into surveillance database.</p>
+                        <p className="text-sm font-semibold text-slate-800">Analysis Complete!</p>
+                        <p className="text-xs text-slate-400">Clip indexed into SafeNest child safety database.</p>
                     </div>
                 ) : uploading ? (
                     <div className="space-y-4 py-4">

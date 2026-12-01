@@ -376,8 +376,8 @@ export default function BenchmarkPage() {
                         System Performance & Compute Telemetry
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-500 max-w-xl mx-auto leading-relaxed">
-                        Measured from live surveillance workloads. Modal GPU provides scalable parallel inference;
-                        Vector similarity indexing handles 768-dimensional CLIP forensic retrieval.
+                        Measured from live home camera workloads. Local GPU acceleration runs YOLO, CLIP, and Qwen2.5-VL;
+                        Vector similarity indexing handles 768-dimensional CLIP child safety retrieval.
                     </p>
                 </div>
 
@@ -396,7 +396,7 @@ export default function BenchmarkPage() {
                 </div>
 
                 <p className="text-center text-xs text-slate-400 pb-6">
-                    LENSQL AI · PRODUCTION BENCHMARK TELEMETRY
+                    SAFENEST AI · HOUSEHOLD CHILD SAFETY TELEMETRY
                 </p>
             </main>
         </div>

@@ -10,39 +10,39 @@ export default function LandingPage() {
     const [heroPromptIdx, setHeroPromptIdx] = useState(0)
     const HERO_PROMPTS = [
         {
-            q: "What is happening at the entrance?",
-            answer: "A person is detected at the entrance near the glass door. The person is carrying a backpack and appears to be entering the building. No unusual activity detected.",
-            cam: "Entrance · Cam 03",
+            q: "Is the child safe in the living room?",
+            answer: "1 person detected in the living room play area. Staying safely inside the safe zone and clear of the balcony railing hazard geofence.",
+            cam: "Living Room · Cam 03",
             time: "Today, 10:24 AM",
             img: "/cam-entrance.jpg",
-            tag: "PERSON DETECTED",
+            tag: "CHILD SAFE",
             hasBox: true
         },
         {
-            q: "Any unusual activity?",
-            answer: "All 4 active camera sectors operating within standard security baselines. No perimeter breaches, loitering, or erratic movement detected in the past 60 minutes.",
-            cam: "All Feeds (200+ online)",
+            q: "Any danger zone or climbing alerts?",
+            answer: "All 4 active home room monitors operating within safe baselines. 0 danger-zone breaches, 0 climbing hazards, and 0 sharp object alerts in the last hour.",
+            cam: "All Home Rooms (4 active)",
             time: "Today, 10:25 AM",
             img: "/cam-loading.jpg",
             tag: "ALL CLEAR",
             hasBox: false
         },
         {
-            q: "How many people are in the parking lot?",
-            answer: "0 pedestrians currently detected in Zone B. 2 delivery fleet vehicles stationary in marked bays with hazard lights disengaged.",
-            cam: "Parking Lot · Cam 02",
+            q: "Did anyone enter the kitchen stove zone?",
+            answer: "0 children detected inside the Kitchen Stove hazard boundary. Adult caregiver supervised briefly at 10:12 AM with zero unattended sharp hazards.",
+            cam: "Kitchen · Cam 02",
             time: "Today, 10:26 AM",
             img: "/cam-parking.jpg",
-            tag: "FLEET DETECTED",
+            tag: "ZONE GUARDED",
             hasBox: false
         },
         {
-            q: "Show me recent alerts",
-            answer: "0 critical escalations. One scheduled forklift logistics movement logged at Warehouse Bay 01 (10:15 AM). Shift transition normal.",
-            cam: "System Sentinel",
+            q: "Show me recent parent alerts",
+            answer: "0 critical parent calls triggered. SafeNest Night Watch stood by cleanly and logged all room motion windows into searchable local history.",
+            cam: "SafeNest Guardian",
             time: "Today, 10:27 AM",
             img: "/cam-warehouse.jpg",
-            tag: "LOGISTICS EVENT",
+            tag: "SAFE REPORT",
             hasBox: false
         }
     ]
@@ -51,33 +51,33 @@ export default function LandingPage() {
     const [selectedQuery, setSelectedQuery] = useState(0)
     const DEMO_QUERIES = [
         {
-            q: "Show anyone climbing or crawling near the entrance after midnight",
-            badge: "STAGE C · CRITICAL",
+            q: "Did anyone enter the balcony danger zone or climb near the railing?",
+            badge: "STAGE C · PARENT CALL",
             badgeCls: "bg-red-50 text-red-600 border-red-200",
             time: "00:14 – 00:26",
-            cam: "CAM-01 · North Entrance",
-            synopsis: "Subject observed crawling low along perimeter floor towards service entrance. Behavioral telemetry flagged evasive posture and erratic motion pattern.",
-            intent: "unauthorized_entry",
+            cam: "CAM-01 · Balcony & Window",
+            synopsis: "Subject crossed into the Balcony Danger Zone geofence and reached toward the railing height. Stage C instant parent voice call dispatched to registered phone.",
+            intent: "danger_zone_breach",
             matchScore: 98.6
         },
         {
-            q: "Was an unattended bag left in the central lobby?",
-            badge: "STAGE B · WARNING",
+            q: "Were any sharp kitchen objects or knives left within reach?",
+            badge: "STAGE C · SHARP HAZARD",
             badgeCls: "bg-orange-50 text-orange-600 border-orange-200",
             time: "01:05 – 01:28",
-            cam: "CAM-03 · Central Atrium",
-            synopsis: "Black backpack placed beside seating column. Owner departed camera field of view; item remained stationary exceeding 22-second dwell threshold.",
-            intent: "unattended_baggage",
+            cam: "CAM-02 · Kitchen Counter",
+            synopsis: "YOLO detected knife/scissors class on counter while child tracklet approached counter edge. Alert flagged and parent phone notified.",
+            intent: "sharp_object_hazard",
             matchScore: 94.2
         },
         {
-            q: "Did any vehicle stop in the emergency loading zone?",
-            badge: "STAGE A · NOTICE",
+            q: "Was there any movement during Night Watch after 11 PM?",
+            badge: "STAGE B · NIGHT WATCH",
             badgeCls: "bg-amber-50 text-amber-700 border-amber-200",
             time: "02:40 – 02:48",
-            cam: "CAM-02 · Emergency Bay",
-            synopsis: "Silver delivery van idling in designated red zone with hazard lights inactive. Spatial dwell telemetry logged 8-minute stationary duration.",
-            intent: "parking_violation",
+            cam: "CAM-03 · Nursery & Hallway",
+            synopsis: "Unattended bedroom doorway movement detected while Night Watch mode was active. CLIP + Qwen2.5-VL logged summary and pinged parent receiver.",
+            intent: "night_watch_activity",
             matchScore: 91.0
         }
     ]
@@ -148,19 +148,19 @@ export default function LandingPage() {
                             {/* Category Pill */}
                             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/90 border border-slate-200 text-slate-700 text-xs font-semibold shadow-xs">
                                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                                <span>Enterprise-Grade AI Surveillance</span>
+                                <span>AI Household Child Safety &amp; Home Guardian</span>
                             </div>
 
                             {/* Main Headline */}
                             <h1 className="text-4xl sm:text-5xl lg:text-[54px] font-extrabold text-slate-900 tracking-tight leading-[1.12]">
-                                Hundreds of Cameras.<br />
-                                Real Insights.<br />
-                                <span className="text-blue-600">In Real Time.</span>
+                                Smarter Home Cams.<br />
+                                Proactive Child Safety.<br />
+                                <span className="text-blue-600">Instant Parent Calls.</span>
                             </h1>
 
                             {/* Subtitle */}
                             <p className="text-sm sm:text-base text-slate-500 leading-relaxed font-normal max-w-lg">
-                                LensQL AI monitors your cameras using advanced ML and reasoning models — not just to detect objects, but to understand what's actually happening. Ask questions in plain English and get instant, accurate answers.
+                                SafeNest monitors nurseries, balconies, kitchens, and entryways using local vision and multimodal AI — catching danger-zone breaches, climbing risks, sharp objects, and masked intruders while calling parents immediately.
                             </p>
 
                             {/* Action Buttons */}
@@ -193,8 +193,8 @@ export default function LandingPage() {
                                         <Flaticon name="display" className="text-blue-600" />
                                     </div>
                                     <div>
-                                        <p className="text-xs font-bold text-slate-900 leading-tight">100s of Cameras</p>
-                                        <p className="text-[11px] text-slate-400 mt-0.5 leading-tight">One intelligent platform</p>
+                                        <p className="text-xs font-bold text-slate-900 leading-tight">Danger Geofences</p>
+                                        <p className="text-[11px] text-slate-400 mt-0.5 leading-tight">Balcony, stove &amp; exit zones</p>
                                     </div>
                                 </div>
                                 <div className="flex items-start gap-2.5">
@@ -203,7 +203,7 @@ export default function LandingPage() {
                                     </div>
                                     <div>
                                         <p className="text-xs font-bold text-slate-900 leading-tight">Reasoning AI</p>
-                                        <p className="text-[11px] text-slate-400 mt-0.5 leading-tight">Understand, not just detect</p>
+                                        <p className="text-[11px] text-slate-400 mt-0.5 leading-tight">Understands child hazards</p>
                                     </div>
                                 </div>
                                 <div className="flex items-start gap-2.5">
@@ -211,8 +211,8 @@ export default function LandingPage() {
                                         <Flaticon name="comment-alt-dots" className="text-blue-600" />
                                     </div>
                                     <div>
-                                        <p className="text-xs font-bold text-slate-900 leading-tight">Natural Language</p>
-                                        <p className="text-[11px] text-slate-400 mt-0.5 leading-tight">Ask anything, get answers</p>
+                                        <p className="text-xs font-bold text-slate-900 leading-tight">Instant Call Alert</p>
+                                        <p className="text-[11px] text-slate-400 mt-0.5 leading-tight">Spoken voice alerts on phone</p>
                                     </div>
                                 </div>
                             </div>
@@ -237,7 +237,7 @@ export default function LandingPage() {
                                         <div className="flex items-center gap-3">
                                             <div className="flex items-center gap-2">
                                                 <LensQLLogo className="w-5 h-5" />
-                                                <span className="text-xs font-bold text-slate-900">LensQL AI</span>
+                                                <span className="text-xs font-bold text-slate-900">SafeNest AI</span>
                                             </div>
                                             <div className="hidden sm:flex items-center gap-2 pl-2">
                                                 <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-semibold border border-emerald-200">
@@ -302,73 +302,73 @@ export default function LandingPage() {
 
                                             {/* 2x2 Camera Feed Grid */}
                                             <div className="grid grid-cols-2 gap-2">
-                                                {/* Cam 1: Warehouse */}
+                                                {/* Cam 1: Balcony */}
                                                 <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-900 aspect-video group">
                                                     <img
                                                         src="/cam-warehouse.jpg"
-                                                        alt="Warehouse Cam 01"
+                                                        alt="Balcony Cam 01"
                                                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                                     />
                                                     <div className="absolute top-1 left-1 flex items-center gap-1 bg-slate-900/80 backdrop-blur-xs px-1.5 py-0.5 rounded text-[8px] text-white font-mono">
                                                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                                        <span>Warehouse · Cam 01</span>
+                                                        <span>Balcony · Cam 01</span>
                                                     </div>
                                                 </div>
 
-                                                {/* Cam 2: Parking Lot */}
+                                                {/* Cam 2: Kitchen */}
                                                 <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-900 aspect-video group">
                                                     <img
                                                         src="/cam-parking.jpg"
-                                                        alt="Parking Lot Cam 02"
+                                                        alt="Kitchen Cam 02"
                                                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                                     />
                                                     <div className="absolute top-1 left-1 flex items-center gap-1 bg-slate-900/80 backdrop-blur-xs px-1.5 py-0.5 rounded text-[8px] text-white font-mono">
                                                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                                        <span>Parking Lot · Cam 02</span>
+                                                        <span>Kitchen · Cam 02</span>
                                                     </div>
                                                 </div>
 
-                                                {/* Cam 3: Entrance (With Active AI Bounding Box) */}
+                                                {/* Cam 3: Living Room */}
                                                 <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-900 aspect-video group">
                                                     <img
                                                         src="/cam-entrance.jpg"
-                                                        alt="Entrance Cam 03"
+                                                        alt="Living Room Cam 03"
                                                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                                     />
                                                     {/* AI Bounding Box overlay */}
                                                     <div className="absolute inset-y-[20%] inset-x-[36%] border-2 border-red-500 rounded-xs pointer-events-none animate-pulse">
                                                         <div className="absolute -top-3 left-0 bg-red-600 text-white text-[7px] font-mono px-1 py-0.2 rounded font-bold">
-                                                            PERSON 98%
+                                                            SAFE ZONE 98%
                                                         </div>
                                                     </div>
                                                     <div className="absolute top-1 left-1 flex items-center gap-1 bg-slate-900/80 backdrop-blur-xs px-1.5 py-0.5 rounded text-[8px] text-white font-mono">
                                                         <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-ping" />
-                                                        <span>Entrance · Cam 03</span>
+                                                        <span>Living Room · Cam 03</span>
                                                     </div>
                                                 </div>
 
-                                                {/* Cam 4: Loading Dock */}
+                                                {/* Cam 4: Nursery */}
                                                 <div className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-900 aspect-video group">
                                                     <img
                                                         src="/cam-loading.jpg"
-                                                        alt="Loading Dock Cam 04"
+                                                        alt="Nursery Cam 04"
                                                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                                     />
                                                     <div className="absolute top-1 left-1 flex items-center gap-1 bg-slate-900/80 backdrop-blur-xs px-1.5 py-0.5 rounded text-[8px] text-white font-mono">
                                                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                                                        <span>Loading Dock · Cam 04</span>
+                                                        <span>Nursery · Cam 04</span>
                                                     </div>
                                                 </div>
                                             </div>
                                         </div>
 
-                                        {/* Ask LensQL AI Panel (5 cols) */}
+                                        {/* Ask SafeNest AI Panel (5 cols) */}
                                         <div className="col-span-12 sm:col-span-6 lg:col-span-5 p-3 flex flex-col justify-between space-y-2.5 bg-white">
                                             <div className="space-y-2.5">
                                                 {/* Panel Title */}
                                                 <div className="flex items-center gap-1.5">
                                                     <Flaticon name="sparkles" className="text-blue-600 text-xs" />
-                                                    <span className="text-xs font-bold text-slate-900">Ask LensQL AI</span>
+                                                    <span className="text-xs font-bold text-slate-900">Ask SafeNest AI</span>
                                                 </div>
 
                                                 {/* User Query Bubble */}
@@ -385,7 +385,7 @@ export default function LandingPage() {
                                                 <div className="border border-slate-200 rounded-xl p-2.5 bg-slate-50/60 space-y-2 text-left">
                                                     <div className="flex items-center gap-2">
                                                         <LensQLLogo className="w-4 h-4" />
-                                                        <span className="text-[10px] font-bold text-slate-800">LensQL Intelligence</span>
+                                                        <span className="text-[10px] font-bold text-slate-800">SafeNest Intelligence</span>
                                                         <span className="text-[9px] font-mono text-slate-400 ml-auto">
                                                             {HERO_PROMPTS[heroPromptIdx].time}
                                                         </span>
@@ -510,15 +510,15 @@ export default function LandingPage() {
                     <div className="space-y-4 max-w-2xl">
                         <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white border border-blue-200 text-blue-600 text-xs font-semibold shadow-2xs">
                             <span className="w-2 h-2 rounded-full bg-blue-600" />
-                            <span>SURVEILLANCE</span>
+                            <span>CHILD SAFETY MONITORING</span>
                         </div>
                         <h2 className="text-3xl sm:text-5xl font-extrabold text-slate-900 tracking-tight leading-[1.15]">
-                            More cameras.<br />
-                            <span className="text-blue-600">Less certainty.</span>
+                            Passive baby cams.<br />
+                            <span className="text-blue-600">Vs. Active AI Protection.</span>
                         </h2>
                         <p className="text-sm sm:text-base text-slate-500 leading-relaxed">
-                            More surveillance footage doesn't automatically mean better security.<br className="hidden sm:inline" />
-                            Intelligent monitoring turns passive recordings into actionable security insights.
+                            Ordinary home cameras only record after an accident happens.<br className="hidden sm:inline" />
+                            SafeNest watches restricted zones, sharp objects, and falls — ringing parents before danger escalates.
                         </p>
                     </div>
 
@@ -620,10 +620,10 @@ export default function LandingPage() {
                                     <LensQLLogo className="w-12 h-12" />
                                     <div>
                                         <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">
-                                            LensQL AI
+                                            SafeNest AI
                                         </h3>
                                         <span className="inline-block mt-1 px-3 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">
-                                            Intelligent monitoring
+                                            Proactive Child Guardian
                                         </span>
                                     </div>
                                 </div>
@@ -705,10 +705,10 @@ export default function LandingPage() {
                         PRODUCT PILLARS
                     </span>
                     <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-                        Built for Modern High-Density Security.
+                        Built for Proactive Household Child Safety.
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-                        Combining high-throughput edge computer vision with deep cognitive visual intelligence.
+                        Combining real-time edge tracking with multimodal behavioral understanding and instant parent alerts.
                     </p>
                 </div>
 
@@ -783,7 +783,7 @@ export default function LandingPage() {
                             Experience Natural Language Video Retrieval
                         </h2>
                         <p className="text-xs text-slate-500">
-                            Click an example forensic query below to see how LensQL AI indexes and cites visual evidence instantly.
+                            Click an example query below to see how SafeNest AI detects child hazards and answers parents instantly.
                         </p>
                     </div>
 
@@ -852,7 +852,7 @@ export default function LandingPage() {
                         Pyramid of Compute: How We Process at Scale
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
-                        Heavy foundation models cannot run on 30 FPS raw video. LensQL AI cascades compute across 4 layers to maintain real-time speed at fraction of cloud cost.
+                        Heavy vision-language models cannot run on every raw frame. SafeNest cascades compute across 4 layers to achieve real-time child hazard protection without cloud lag.
                     </p>
                 </div>
 
@@ -895,10 +895,10 @@ export default function LandingPage() {
             <section className="py-16 md:py-24 bg-gradient-to-b from-white to-blue-50/60 border-t border-slate-200/80 text-center">
                 <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
                     <h2 className="text-2xl sm:text-4xl font-extrabold text-slate-900 tracking-tight">
-                        Transform Your Camera Network Into Autonomous Intelligence.
+                        Turn Every Home Camera Into an Intelligent Child Guardian.
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-600 max-w-xl mx-auto leading-relaxed">
-                        Ready to see how LensQL AI monitors surveillance footage without human fatigue? Launch the live console or test compute benchmarks.
+                        Ready to see SafeNest protect balconies, kitchens, and nurseries with real-time AI and parent call alerts? Open the live console or run compute benchmarks.
                     </p>
                     <div className="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3.5">
                         <button
@@ -924,7 +924,7 @@ export default function LandingPage() {
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
                     <div className="flex items-center gap-2.5">
                         <LensQLLogo className="w-5 h-5" />
-                        <span className="font-bold text-slate-800">LensQL AI · Sentinel Stream</span>
+                        <span className="font-bold text-slate-800">SafeNest AI · Child Safety Monitor</span>
                         <span>© 2026</span>
                     </div>
 

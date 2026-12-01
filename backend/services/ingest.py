@@ -26,6 +26,8 @@ _THREAT_LABELS = {
     "theft_detected",       "shoplifting_detected",
     "vandalism",            "weapon_detected",   "trespassing",
     "masked_intruder",      "perimeter_breach",
+    "danger_zone_breach",   "child_climbing_hazard", "sharp_object_hazard",
+    "person_fallen",        "fire_smoke_detected",
 }
 _LABEL_TO_INTENT = {
     "physical_altercation":  "assault/fighting",
@@ -34,10 +36,15 @@ _LABEL_TO_INTENT = {
     "theft_detected":        "theft",
     "shoplifting_detected":  "shoplifting",
     "vandalism":             "vandalism",
-    "weapon_detected":       "assault/fighting",
+    "weapon_detected":       "weapon_hazard",
     "trespassing":           "trespassing",
     "masked_intruder":       "masked_intrusion",
-    "perimeter_breach":      "trespassing",
+    "perimeter_breach":      "danger_zone_breach",
+    "danger_zone_breach":    "danger_zone_breach",
+    "child_climbing_hazard": "child_climbing_hazard",
+    "sharp_object_hazard":   "sharp_object_hazard",
+    "person_fallen":         "child_fall_or_injury",
+    "fire_smoke_detected":   "fire_smoke_hazard",
 }
 
 def _validate_synthesis(synthesis: dict, events: list) -> dict:

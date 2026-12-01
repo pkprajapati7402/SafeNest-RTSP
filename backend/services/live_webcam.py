@@ -35,6 +35,35 @@ WINDOW_DURATION_S = 6.0
 WINDOW_OVERLAP_S = 1.5
 MIN_WINDOW_FRAMES = 8
 MIN_MOTION_TO_ANALYZE = 0.012
+_UNSET = object()
+
+
+def _parse_hazard_zone(hz: Any) -> Optional[Dict[str, float]]:
+    """Validate and clamp a normalized {x1, y1, x2, y2} geofence box."""
+    if not isinstance(hz, dict):
+        return None
+    try:
+        x1 = max(0.0, min(1.0, float(hz.get("x1", 0.0))))
+        y1 = max(0.0, min(1.0, float(hz.get("y1", 0.0))))
+        x2 = max(0.0, min(1.0, float(hz.get("x2", 0.0))))
+        y2 = max(0.0, min(1.0, float(hz.get("y2", 0.0))))
+    except (TypeError, ValueError):
+        return None
+    if x2 < x1:
+        x1, x2 = x2, x1
+    if y2 < y1:
+        y1, y2 = y2, y1
+    if (x2 - x1) < 0.03 or (y2 - y1) < 0.03:
+        return None
+    return {"x1": round(x1, 4), "y1": round(y1, 4), "x2": round(x2, 4), "y2": round(y2, 4)}
+
+
+def _boxes_intersect(box: Dict[str, Any], zone: Dict[str, float]) -> bool:
+    """Return True when a normalized detection box overlaps a normalized hazard zone."""
+    return (
+        min(float(box.get("x2", 0.0)), zone["x2"]) > max(float(box.get("x1", 0.0)), zone["x1"])
+        and min(float(box.get("y2", 0.0)), zone["y2"]) > max(float(box.get("y1", 0.0)), zone["y1"])
+    )
 
 
 class WebcamSession:
@@ -47,6 +76,9 @@ class WebcamSession:
         loop: asyncio.AbstractEventLoop,
         send_json_cb: Callable[[Dict[str, Any]], Any],
         on_severe_alert_cb: Optional[Callable[[str, str, List[Dict[str, Any]]], None]] = None,
+        hazard_zone: Any = None,
+        zone_name: str = "Balcony / Danger Zone",
+        night_mode: bool = False,
     ) -> None:
         self.session_id = session_id
         self.camera_name = camera_name
@@ -61,6 +93,11 @@ class WebcamSession:
         self.total_alerts = 0
         self.consecutive_stage_b = 0
         self.stopped = False
+
+        self.hazard_zone: Optional[Dict[str, float]] = _parse_hazard_zone(hazard_zone)
+        self.zone_name: str = (zone_name or "Restricted Zone").strip()[:60]
+        self.night_mode: bool = bool(night_mode)
+        self._config_lock = threading.Lock()
 
         self._prev_gray: Optional[np.ndarray] = None
         self._buffer: List[Tuple[float, np.ndarray, float]] = []
@@ -143,17 +180,33 @@ class WebcamSession:
 
         # Fast live YOLO + ByteTrack overlay
         det = model_manager.track_live_frame(frame_bgr, conf=yolo_conf)
+        with self._config_lock:
+            hz = dict(self.hazard_zone) if self.hazard_zone else None
+            zone_name_snap = self.zone_name
+            night_snap = self.night_mode
+
+        zone_breach = False
+        if hz:
+            for box in det.get("boxes", []):
+                if box.get("label") == "person" and _boxes_intersect(box, hz):
+                    box["in_hazard_zone"] = True
+                    box["high_risk"] = True
+                    zone_breach = True
+
         self._latest_track_state = det
         people_boxes_px = det.pop("people_boxes_px", [])
 
-        # Fast non-blocking masked-intruder / intrusion / weapon watchdog (~every 0.8s)
+        # Fast non-blocking masked-intruder / hazard-zone / sharp-object / night-mode watchdog
         now_t = time.time()
         has_weapon = any(k in ("knife", "scissors") for k in det.get("objects", {}))
+        night_breach = bool(night_snap and (det["people_count"] >= 1 or motion_score >= 0.04))
         if (
             not self.stopped
             and not self._fast_check_busy
             and (
                 has_weapon
+                or zone_breach
+                or night_breach
                 or ((det["people_count"] >= 1 or motion_score >= 0.02) and (now_t - self._last_fast_check_t >= 0.8))
             )
         ):
@@ -166,6 +219,9 @@ class WebcamSession:
                 dict(det.get("objects", {})),
                 elapsed,
                 motion_score,
+                zone_breach,
+                zone_name_snap,
+                night_breach,
             )
 
         if self._live_masked_flag:
@@ -216,10 +272,36 @@ class WebcamSession:
             "motion": round(motion_score, 4),
             **det,
             "masked_intruder": self._live_masked_flag,
+            "hazard_zone": hz,
+            "zone_name": zone_name_snap,
+            "hazard_zone_breach": zone_breach,
+            "night_mode": night_snap,
             "total_events": self.total_events,
             "total_alerts": self.total_alerts,
             "window_analyzing": self._window_busy,
         }
+
+    def update_config(
+        self,
+        hazard_zone: Any = _UNSET,
+        zone_name: Optional[str] = None,
+        night_mode: Optional[bool] = None,
+    ) -> Dict[str, Any]:
+        """Dynamically update live hazard geofence or night-watch mode."""
+        with self._config_lock:
+            if hazard_zone is not _UNSET:
+                self.hazard_zone = _parse_hazard_zone(hazard_zone)
+            if zone_name is not None:
+                cleaned = zone_name.strip()[:60]
+                if cleaned:
+                    self.zone_name = cleaned
+            if night_mode is not None:
+                self.night_mode = bool(night_mode)
+            return {
+                "hazard_zone": dict(self.hazard_zone) if self.hazard_zone else None,
+                "zone_name": self.zone_name,
+                "night_mode": self.night_mode,
+            }
 
     def _run_fast_intruder_check(
         self,
@@ -228,28 +310,33 @@ class WebcamSession:
         objects_seen: Dict[str, int],
         elapsed: float,
         motion_score: float,
+        zone_breach: bool = False,
+        zone_name: str = "Restricted Zone",
+        night_breach: bool = False,
     ) -> None:
         """
-        Instant ~30ms-150ms detector for masked intruders and weapons on live frames.
-        Immediately emits a Stage C event and triggers the mobile alert call without waiting 6s.
+        Instant detector for child-safety hazard-zone breaches, sharp objects, masked intruders,
+        and night-mode unattended movement. Emits Stage C + rings connected parent phones immediately.
         """
         try:
             weapon_found = any(k in ("knife", "scissors") for k in objects_seen)
-            mask_res = model_manager.check_masked_intruder_clip(
-                frame_bgr=frame_bgr,
-                person_boxes_px=people_boxes_px,
-            )
-
-            from PIL import Image
-            from services.clip_search import encode_images
+            mask_res: Dict[str, Any] = {"detected": False, "margin": 0.0}
             clip_vec = [0.0] * 768
             clip_threats: Dict[str, Any] = {"top_threat": None, "threat_margin": 0.0, "top_threat_score": 0.0}
-            try:
-                pil_img = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
-                clip_vec = encode_images([pil_img])
-                clip_threats = model_manager.classify_clip_threats(clip_vec)
-            except Exception:
-                pass
+
+            if not zone_breach:
+                mask_res = model_manager.check_masked_intruder_clip(
+                    frame_bgr=frame_bgr,
+                    person_boxes_px=people_boxes_px,
+                )
+                from PIL import Image
+                from services.clip_search import encode_images
+                try:
+                    pil_img = Image.fromarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+                    clip_vec = encode_images([pil_img])
+                    clip_threats = model_manager.classify_clip_threats(clip_vec)
+                except Exception:
+                    pass
 
             if mask_res.get("detected"):
                 self._mask_streak += 1
@@ -260,15 +347,13 @@ class WebcamSession:
             top_threat = clip_threats.get("top_threat")
             threat_margin = float(clip_threats.get("threat_margin", 0.0) or 0.0)
             clip_intrusion = (
-                top_threat in ("masked_intruder", "violence", "weapon", "intrusion", "stealing", "fire_smoke", "fallen")
+                top_threat in (
+                    "masked_intruder", "climbing_hazard", "violence",
+                    "weapon", "intrusion", "stealing", "fire_smoke", "fallen",
+                )
                 and threat_margin >= 0.018
             )
 
-            # Trigger instantly if:
-            # - weapon detected, OR
-            # - strong single-frame mask margin (>= 0.015), OR
-            # - 2 consecutive mask checks (~1.6s), OR
-            # - CLIP zero-shot threat clearly above normal baseline (masked/violence/weapon/intrusion/etc.)
             mask_confirmed = bool(
                 (mask_res.get("detected") and (mask_res.get("margin", 0.0) >= 0.015 or self._mask_streak >= 2))
                 or (top_threat == "masked_intruder" and threat_margin >= 0.018)
@@ -278,11 +363,11 @@ class WebcamSession:
 
             print(
                 f"[FastWatchdog] people={len(people_boxes_px)} motion={motion_score:.3f} "
-                f"mask={mask_res.get('detected')} margin={mask_res.get('margin')} streak={self._mask_streak} "
-                f"threat={top_threat}({threat_margin:.3f})"
+                f"zone_breach={zone_breach} night={night_breach} sharp={weapon_found} "
+                f"mask={mask_res.get('detected')} streak={self._mask_streak} threat={top_threat}({threat_margin:.3f})"
             )
 
-            if not (weapon_found or mask_confirmed or clip_intrusion):
+            if not (zone_breach or weapon_found or mask_confirmed or night_breach or clip_intrusion):
                 return
 
             now_t = time.time()
@@ -291,25 +376,50 @@ class WebcamSession:
                 return
             self._last_instant_alert_t = now_t
 
-            if weapon_found or top_threat == "weapon":
-                label = "weapon_detected"
+            if zone_breach:
+                label = "danger_zone_breach"
+                score = 0.94
+                caption = (
+                    f"CRITICAL CHILD SAFETY ALERT: Person or child entered restricted '{zone_name}' "
+                    f"on {self.camera_name}. Immediate parent verification required."
+                )
+            elif weapon_found or top_threat == "weapon":
+                sharp_items = ", ".join(k for k in objects_seen if k in ("knife", "scissors")) or "sharp object"
+                label = "sharp_object_hazard"
                 score = 0.92
-                caption = f"Critical alert: weapon or dangerous object detected on {self.camera_name}. Immediate action required."
+                caption = (
+                    f"CRITICAL HOUSEHOLD HAZARD: {sharp_items.title()} detected within reach on "
+                    f"{self.camera_name}. Keep out of children's reach."
+                )
             elif mask_confirmed:
                 label = "masked_intruder"
                 score = min(0.95, round(0.86 + max(0.0, mask_res.get("margin", 0.0)), 2))
-                caption = f"Critical alert: masked or disguised intruder detected on {self.camera_name}. Immediate verification required."
+                caption = (
+                    f"Critical alert: masked or disguised intruder detected on {self.camera_name}. "
+                    "Immediate verification required."
+                )
+            elif night_breach:
+                label = "danger_zone_breach"
+                score = 0.89
+                caption = (
+                    f"NIGHT WATCH ALERT: Child or movement detected during unattended night mode on "
+                    f"{self.camera_name}. Check room immediately."
+                )
             else:
                 threat_to_label = {
+                    "climbing_hazard": "child_climbing_hazard",
                     "violence": "physical_altercation",
                     "stealing": "theft_detected",
                     "fallen": "person_fallen",
                     "fire_smoke": "fire_smoke_detected",
                     "intrusion": "perimeter_breach",
                 }
-                label = threat_to_label.get(str(top_threat), "perimeter_breach")
-                score = min(0.90, round(0.80 + max(0.0, threat_margin), 2))
-                caption = f"Critical alert: {label.replace('_', ' ')} activity detected on {self.camera_name}. Immediate verification required."
+                label = threat_to_label.get(str(top_threat), "danger_zone_breach")
+                score = min(0.91, round(0.82 + max(0.0, threat_margin), 2))
+                caption = (
+                    f"Critical alert: {label.replace('_', ' ')} detected on {self.camera_name}. "
+                    "Immediate verification required."
+                )
 
             w_idx = self.window_index
             self.window_index += 1
@@ -426,7 +536,9 @@ class WebcamSession:
             self.window_index += 1
             clip_id = f"{self.session_id}_w{w_idx:04d}"
 
-            after_hours = is_after_hours(datetime.now().hour)
+            with self._config_lock:
+                night_snap = self.night_mode
+            after_hours = night_snap or is_after_hours(datetime.now().hour)
             event = process_window_frames(
                 clip_id=clip_id,
                 video_id=self.session_id,
@@ -503,6 +615,7 @@ class WebcamSession:
                     "masked_intruder", "weapon_detected", "physical_altercation",
                     "theft_detected", "shoplifting_detected", "perimeter_breach",
                     "person_fallen", "fire_smoke_detected",
+                    "danger_zone_breach", "child_climbing_hazard", "sharp_object_hazard",
                 )
             )
             if is_severe and self.on_severe_alert_cb:

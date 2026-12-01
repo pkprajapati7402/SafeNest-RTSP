@@ -263,6 +263,7 @@ def _auto_dispatch_severe_alerts(video_id: str, video_name: str, alerts: list):
         "masked_intruder", "weapon_detected", "physical_altercation",
         "theft_detected", "shoplifting_detected", "perimeter_breach",
         "person_fallen", "fire_smoke_detected",
+        "danger_zone_breach", "child_climbing_hazard", "sharp_object_hazard",
     }
     severe_alerts = [
         a for a in alerts
@@ -1128,8 +1129,17 @@ async def webcam_stream_ws(
                 if txt.startswith("{"):
                     try:
                         data = json.loads(txt)
-                        if data.get("type") == "stop":
+                        msg_type = data.get("type")
+                        if msg_type == "stop":
                             break
+                        if msg_type == "config":
+                            cfg = sess.update_config(
+                                hazard_zone=data.get("hazard_zone") if "hazard_zone" in data else sess.hazard_zone,
+                                zone_name=data.get("zone_name"),
+                                night_mode=data.get("night_mode"),
+                            )
+                            await websocket.send_json({"type": "config_ack", **cfg})
+                            continue
                         if data.get("frame"):
                             frame = sess.decode_frame(b64_str=data["frame"])
                     except Exception:
